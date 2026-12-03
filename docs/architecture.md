@@ -394,6 +394,9 @@ User browser ──HTTPS/WSS──> public app ──signaling──> admin brow
 
 ### 8.4 Privacy limits
 
+- `getDisplayMedia` requires a secure context. HTTPS or `localhost` is required;
+  a plain-HTTP non-localhost origin cannot start screen sharing. Password login
+  and ticket chat still work over HTTP, but the password is cleartext.
 - No audio is requested. The admin sees the selected screen only.
 - The browser picker and the user's Stop control remain authoritative.
 - Mobile-browser screen capture is not a v1 target; support is inconsistent.

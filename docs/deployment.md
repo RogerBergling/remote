@@ -234,10 +234,10 @@ WEBAUTHN_RP_IDS=webbergling.internal
 ALLOW_INSECURE_ADMIN_ORIGIN=true
 ```
 
-The server starts, but the browser refuses WebAuthn on that origin. Admin
-bootstrap/login and screen view work with the password, but the password is sent
-in clear over HTTP. Use HTTPS at the proxy. Do not use this override in
-production.
+The server starts, but the browser refuses WebAuthn on that origin and blocks
+`getDisplayMedia`, so passkeys and screen sharing do not work. Password login,
+bootstrap, tickets, and ticket chat work; the password is sent in clear over
+HTTP. Use HTTPS at the proxy. Do not use this override in production.
 
 ---
 
@@ -350,6 +350,30 @@ preserve the browser's headers or add the rewritten origin to the allowlist.
 Use the password login. Passkeys require a secure browser context: HTTPS or
 `localhost`. They do not work on `http://webbergling.internal:8022`. This is a
 browser rule, not an app bug.
+
+### “This browser cannot share a screen”
+
+Screen sharing uses `getDisplayMedia`, which browsers only expose in a secure
+context: HTTPS or `localhost`. `http://webbergling.internal:8022` is not a
+secure context, so the browser removes the API entirely.
+
+Options:
+
+1. Put the public page behind HTTPS (OneGate/HAProxy/Caddy). This is the real
+   fix.
+2. Use an SSH tunnel and open `http://localhost:8022`.
+3. For a throwaway test browser only:
+
+   ```bash
+   google-chrome \
+     --unsafely-treat-insecure-origin-as-secure=http://webbergling.internal:8022 \
+     --user-data-dir=/tmp/remote-test-profile
+   ```
+
+   Do not use that browser profile for real credentials.
+
+Also use a current desktop browser. Mobile browsers usually do not expose
+screen capture to web pages.
 
 ### Login succeeds but the session does not stick
 

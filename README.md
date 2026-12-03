@@ -198,10 +198,12 @@ WEBAUTHN_RP_IDS=webbergling.internal
 ALLOW_INSECURE_ADMIN_ORIGIN=true
 ```
 
-The server starts. Passkeys will not work in the browser on that origin, but
-password login, bootstrap, tickets, chat, and screen view work. The password is
-sent in clear over HTTP, so use HTTPS at OneGate or a reverse proxy even for
-testing. Do not use this override in production.
+The server starts. Passkeys will not work in the browser on that origin, and
+**screen sharing will not work either** because the browser blocks
+`getDisplayMedia` outside a secure context. Password login, bootstrap, tickets,
+and ticket chat work. The password is sent in clear over HTTP, so use HTTPS at
+OneGate or a reverse proxy even for testing. Do not use this override in
+production.
 
 For a full admin test without public HTTPS, use an SSH tunnel to localhost:
 
@@ -256,6 +258,10 @@ them from the dashboard. Audit events are written to SQLite.
    ends it.
 
 The user can stop sharing at any time. The admin has no input channel.
+
+Both pages must be loaded over HTTPS or `localhost`. On plain HTTP, the browser
+blocks `getDisplayMedia` and screen sharing cannot start, even though password
+login and chat work.
 
 For internet use, configure TURN. Localhost works without it:
 
@@ -430,8 +436,9 @@ If the admin port is behind OneGate and a firewall, keep that network boundary
 and let OneGate terminate HTTPS. Set `ADMIN_ORIGINS` to the public URL the
 browser actually uses, not the internal HTTP port. OneGate should preserve the
 `Host` and `Origin` headers. Password login works over HTTP, but the password
-would be sent in clear; always use HTTPS at the proxy. Passkeys need a secure
-browser context, so they will not work on a plain-HTTP internal URL.
+would be sent in clear; always use HTTPS at the proxy. Passkeys and screen
+sharing both require a secure browser context, so they will not work on a
+plain-HTTP internal URL.
 
 If you use a separate internal hostname, it needs its own HTTPS certificate and
 its own WebAuthn RP ID, and therefore its own passkey registration. Plain HTTP

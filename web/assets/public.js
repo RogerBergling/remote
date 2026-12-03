@@ -231,6 +231,17 @@
       return;
     }
 
+    if (!window.isSecureContext) {
+      viewTitle.textContent = "Screen sharing needs HTTPS or localhost";
+      viewDetail.textContent = "This page is not a secure browser context, so the browser blocks screen capture. Open it through HTTPS, through an SSH tunnel to http://localhost:PORT, or use a dedicated test browser that treats this origin as secure.";
+      shareButton.disabled = true;
+      show(shareButton, true);
+      show(stopButton, false);
+      show(selfPreview, false);
+      show(userChat, false);
+      return;
+    }
+
     if (view.status === "pending") {
       viewTitle.textContent = "The admin wants to view your screen";
       viewDetail.textContent = "Click Share screen. The browser will ask which screen, window, or tab to share. Nothing is shared until you choose.";
@@ -239,6 +250,7 @@
       viewDetail.textContent = "The session is active. Click Share screen to resume sharing.";
     }
     show(shareButton, true);
+    shareButton.disabled = false;
     show(stopButton, false);
     show(selfPreview, false);
     show(userChat, false);
@@ -397,8 +409,12 @@
 
   async function startSharing() {
     setError(viewError, "");
+    if (!window.isSecureContext) {
+      setError(viewError, "Screen sharing requires HTTPS or localhost. This page is not a secure context; open it through HTTPS or an SSH tunnel to http://localhost:PORT.");
+      return;
+    }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-      setError(viewError, "This browser cannot share a screen.");
+      setError(viewError, "This browser does not expose screen capture. Try a current Chrome, Edge, Firefox, or Safari on a desktop; mobile browsers are usually unsupported.");
       return;
     }
 
