@@ -337,6 +337,8 @@ waiting ──claim──> claimed ──consent──> active ──end──> 
 - Optional proof-of-work challenge if spam appears; CAPTCHA only as a last
   resort and only with a privacy-respecting provider.
 - Tickets expire automatically; no ticket is a persistent account.
+- Admin can mark a ticket as spam or permanently delete it. Delete ends any
+  live view and cascades chat, view sessions, and ticket events.
 - Chat text is escaped and size-limited. File transfer is off in v1.
 
 ---

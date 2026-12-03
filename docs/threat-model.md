@@ -184,6 +184,8 @@ disk/connections.
 **Controls:**
 
 - Per-IP and global limits; queue cap; ticket expiry.
+- Admin can mark a ticket as spam (removes it from the queue) or permanently
+  delete it and its chat/view rows.
 - Optional proof-of-work challenge; CAPTCHA only as a fallback.
 - No file uploads in v1; small text fields only.
 - Database growth bounded by retention and cleanup jobs.

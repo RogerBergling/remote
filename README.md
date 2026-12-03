@@ -80,7 +80,8 @@ hostname remains an option but is not required.
 - Single-admin bootstrap with a one-time URL and a password.
 - Username + password login; optional WebAuthn passkeys and passkey step-up.
 - Changing the admin password and adding passkeys from the dashboard.
-- Admin queue with claim and close actions.
+- Admin queue with claim, close, spam, and permanent delete actions. Delete
+  cascades the ticket's chat and view sessions.
 - SQLite persistence with WAL, audit events, and ticket events.
 - Separate public and admin listeners, `Path=/admin` cookies, CSRF checks,
   Origin checks, rate limits, strict security headers.

@@ -23,7 +23,7 @@ not require rebuilding the container.
 Verify:
 
 ```bash
-sha256sum -c SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing
 chmod +x remote-agent-linux-amd64
 ./remote-agent-linux-amd64 version
 ```
