@@ -89,6 +89,7 @@ func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request, sess *auth.
 		writeError(w, http.StatusInternalServerError, "internal", "Could not claim the ticket.")
 		return
 	}
+	s.publishTicket(id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -108,6 +109,7 @@ func (s *Server) handleClose(w http.ResponseWriter, r *http.Request, sess *auth.
 		return
 	}
 	s.hub.EndTicket(id, "admin")
+	s.publishTicket(id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -127,6 +129,7 @@ func (s *Server) handleSpam(w http.ResponseWriter, r *http.Request, sess *auth.S
 		writeError(w, http.StatusInternalServerError, "internal", "Could not mark the ticket.")
 		return
 	}
+	s.publishTicket(id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -146,6 +149,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request, sess *auth
 		writeError(w, http.StatusInternalServerError, "internal", "Could not delete the ticket.")
 		return
 	}
+	s.publishTicket(id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

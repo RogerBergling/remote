@@ -6,9 +6,9 @@
 into the broker.**
 
 **Status:** Phase 2 · 2026-12-03 · password admin login with optional passkeys,
-tickets, queue, audit, view-only WebRTC, ticket chat, TURN, public demo mode,
-new-ticket SMTP email, and Linux/Windows agent preview downloads are
-implemented. The full-control agent is next.
+tickets, queue, audit, view-only WebRTC, ticket chat, live ticket/queue/chat
+updates, TURN, public demo mode, new-ticket SMTP email, and Linux/Windows agent
+preview downloads are implemented. The full-control agent is next.
 
 Remote is a self-hosted support portal at `https://remote.bergling.net`. A user
 opens the site, creates a support ticket, and waits. The single administrator
@@ -95,7 +95,8 @@ hostname remains an option but is not required.
 
 ## Phase 1 implemented
 
-- Public ticket creation, status polling, and cancellation.
+- Public ticket creation, live status updates (SSE with a polling fallback),
+  and cancellation.
 - Single-admin bootstrap with a one-time URL and a password.
 - Username + password login; optional WebAuthn passkeys and passkey step-up.
 - Changing the admin password and adding passkeys from the dashboard.
@@ -123,6 +124,8 @@ agent's enrollment/tunnel path are not.
 - Chat works in both directions while the session is active.
 - Ticket chat is persistent: the user and admin can message before, during, or
   without a screen view.
+- Server-sent events push ticket, queue and chat changes to both planes. The
+  existing polling loops remain as a reconnect and expiry fallback.
 - Demo mode adds a public showcase banner and a configurable support name.
 - Optional new-ticket email notification over SMTP; ticket creation never waits
   for the mail server.
@@ -340,8 +343,9 @@ See [deploy/turn](deploy/turn).
 
 Every ticket has a persistent chat thread. The user can send a message as soon
 as the ticket exists; the admin sees a **Chat** button in the queue. Messages are
-stored in SQLite, rate-limited, and rendered as text. This works without a
-screen view, so a demo visitor can talk to support before claiming or sharing.
+stored in SQLite, rate-limited, and rendered as text. SSE wake-ups deliver new
+messages immediately; polling remains the fallback. This works without a screen
+view, so a demo visitor can talk to support before claiming or sharing.
 
 ### Demo deployment
 
@@ -441,6 +445,7 @@ cmd/agent/                  Linux/Windows agent CLI (exists, Phase 3 network)
 internal/auth/              WebAuthn, sessions, step-up, recovery (exists)
 internal/tickets/           ticket state machine, expiry, rate limits (exists)
 internal/view/              WebRTC signaling, consent, chat hub (exists)
+internal/events/            live update broker for SSE (exists)
 internal/notify/            new-ticket SMTP notifications (exists)
 internal/agentgw/           outbound agent gateway, device registry (Phase 3)
 internal/store/             SQLite schema and migrations (exists)

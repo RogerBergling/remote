@@ -57,6 +57,7 @@ type Hub struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session
+	onEnd    func(ticketID string)
 }
 
 // New creates a hub.
@@ -68,6 +69,25 @@ func New(st *store.Store, logger *slog.Logger) *Hub {
 		store:    st,
 		logger:   logger,
 		sessions: make(map[string]*session),
+	}
+}
+
+// SetOnEnd registers a callback for tickets whose live view has ended.
+func (h *Hub) SetOnEnd(fn func(ticketID string)) {
+	h.mu.Lock()
+	h.onEnd = fn
+	h.mu.Unlock()
+}
+
+func (h *Hub) notifyEnd(ticketID string) {
+	if ticketID == "" {
+		return
+	}
+	h.mu.Lock()
+	fn := h.onEnd
+	h.mu.Unlock()
+	if fn != nil {
+		fn(ticketID)
 	}
 }
 
@@ -249,6 +269,10 @@ func (h *Hub) EndSession(sessionID, by, reason string) {
 	}
 	h.mu.Lock()
 	s := h.sessions[sessionID]
+	ticketID := ""
+	if s != nil {
+		ticketID = s.ticket
+	}
 	delete(h.sessions, sessionID)
 	h.mu.Unlock()
 
@@ -269,6 +293,7 @@ func (h *Hub) EndSession(sessionID, by, reason string) {
 			s.user.close()
 		}
 	}
+	h.notifyEnd(ticketID)
 }
 
 // EndTicket ends any live session for a ticket.
@@ -292,7 +317,9 @@ func (h *Hub) disconnect(c *Client) {
 	sessionID := c.session
 	s := h.sessions[sessionID]
 	var other *Client
+	ticketID := ""
 	if s != nil {
+		ticketID = s.ticket
 		delete(h.sessions, sessionID)
 		if c.role == RoleAdmin {
 			other = s.user
@@ -311,6 +338,7 @@ func (h *Hub) disconnect(c *Client) {
 		}
 	}
 	c.close()
+	h.notifyEnd(ticketID)
 }
 
 func (c *Client) send(sig Signal) {

@@ -86,6 +86,7 @@ func (s *Server) handleUserMessageSend(w http.ResponseWriter, r *http.Request) {
 		s.writeMessageError(w, err)
 		return
 	}
+	s.publishMessage(msg.TicketID)
 	writeJSON(w, http.StatusCreated, toMessageView(msg))
 }
 
@@ -112,6 +113,7 @@ func (s *Server) handleAdminMessageSend(w http.ResponseWriter, r *http.Request, 
 		s.writeMessageError(w, err)
 		return
 	}
+	s.publishMessage(msg.TicketID)
 	writeJSON(w, http.StatusCreated, toMessageView(msg))
 }
 

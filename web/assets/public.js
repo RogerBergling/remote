@@ -44,6 +44,9 @@
   let chatAfter = 0;
   let chatTimer = null;
   let currentTicketRef = "";
+  let eventSource = null;
+  let refreshing = false;
+  let refreshQueued = false;
   const seenMessages = new Set();
 
   function show(node, visible) {
@@ -113,6 +116,33 @@
       if (meta.support_name) supportName.textContent = meta.support_name;
     } catch {
       // Meta is optional; the page still works without it.
+    }
+  }
+
+  function startEvents() {
+    if (eventSource) return;
+    eventSource = new EventSource("/api/tickets/events");
+    eventSource.addEventListener("message", (event) => {
+      let update;
+      try {
+        update = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (update.type === "message") {
+        loadMessages();
+        return;
+      }
+      if (update.type === "ticket") {
+        refresh();
+      }
+    });
+  }
+
+  function stopEvents() {
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
     }
   }
 
@@ -212,6 +242,11 @@
     renderView(ticket);
     renderChat(ticket);
     schedulePoll(ticket);
+    if (ticket.status === "waiting" || ticket.status === "claimed") {
+      startEvents();
+    } else {
+      stopEvents();
+    }
   }
 
   function renderView(ticket) {
@@ -275,14 +310,21 @@
 
   async function refresh() {
     if (document.hidden) return;
+    if (refreshing) {
+      refreshQueued = true;
+      return;
+    }
+    refreshing = true;
     try {
       const ticket = await api("/api/tickets/me");
       setError(statusError, "");
       renderTicket(ticket);
     } catch (error) {
       if (error.status === 404) {
+        refreshQueued = false;
         if (timer) clearInterval(timer);
         timer = null;
+        stopEvents();
         stopChatPolling();
         stopSharing(false);
         show(chatSection, false);
@@ -291,6 +333,12 @@
         return;
       }
       setError(statusError, error.message);
+    } finally {
+      refreshing = false;
+      if (refreshQueued) {
+        refreshQueued = false;
+        refresh();
+      }
     }
   }
 
@@ -535,6 +583,7 @@
   });
 
   newTicketButton.addEventListener("click", () => {
+    stopEvents();
     stopChatPolling();
     stopSharing(false);
     if (timer) clearInterval(timer);
@@ -584,7 +633,18 @@
     }
   });
 
+  function refreshWhenVisible() {
+    if (!document.hidden) {
+      refresh();
+      if (!chatSection.hidden) loadMessages();
+    }
+  }
+
+  document.addEventListener("visibilitychange", refreshWhenVisible);
+  window.addEventListener("focus", refreshWhenVisible);
+
   window.addEventListener("beforeunload", () => {
+    stopEvents();
     if (sharing) {
       sendWS({ type: "end", reason: "user_left" });
     }

@@ -58,6 +58,7 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		Issue:       ticket.Issue,
 		CreatedAt:   ticket.CreatedAt,
 	})
+	s.publishTicket(ticket.ID)
 	writeJSON(w, http.StatusCreated, toTicketView(ticket))
 }
 
@@ -113,6 +114,7 @@ func (s *Server) handleTicketClose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.EndTicket(ticket.ID, "user")
+	s.publishTicket(ticket.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

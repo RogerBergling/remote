@@ -88,6 +88,7 @@ func (s *Server) handleViewStart(w http.ResponseWriter, r *http.Request, sess *a
 	}
 
 	ice := s.iceConfig()
+	s.publishTicket(ticketID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"session_id":  vs.ID,
 		"ice_servers": ice.Servers,
@@ -122,6 +123,7 @@ func (s *Server) handleViewJoin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ice := s.iceConfig()
+	s.publishTicket(ticket.ID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"session_id":  vs.ID,
 		"ice_servers": ice.Servers,

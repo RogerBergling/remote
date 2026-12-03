@@ -21,6 +21,7 @@ import (
 
 	"github.com/RogerBergling/remote/internal/auth"
 	"github.com/RogerBergling/remote/internal/config"
+	"github.com/RogerBergling/remote/internal/events"
 	"github.com/RogerBergling/remote/internal/notify"
 	"github.com/RogerBergling/remote/internal/store"
 	"github.com/RogerBergling/remote/internal/tickets"
@@ -37,6 +38,7 @@ type Server struct {
 	auth     *auth.Service
 	tickets  *tickets.Service
 	hub      *view.Hub
+	events   *events.Broker
 	notifier *notify.Notifier
 
 	public http.Handler
@@ -59,6 +61,7 @@ func New(cfg *config.Config, logger *slog.Logger, st *store.Store, authSvc *auth
 		auth:    authSvc,
 		tickets: ticketSvc,
 		hub:     view.New(st, logger),
+		events:  events.New(),
 		notifier: notify.New(notify.Config{
 			Host:     cfg.SMTPHost,
 			Port:     cfg.SMTPPort,
@@ -71,6 +74,7 @@ func New(cfg *config.Config, logger *slog.Logger, st *store.Store, authSvc *auth
 		publicSecure: strings.HasPrefix(cfg.PublicOrigin, "https://"),
 		adminSecure:  strings.HasPrefix(cfg.AdminOrigins[0], "https://"),
 	}
+	s.hub.SetOnEnd(s.publishTicket)
 	s.public = s.wrap(s.publicMux(), "public", 64<<10)
 	s.admin = s.wrap(s.adminMux(), "admin", 512<<10)
 	s.health = s.healthHandler()
@@ -100,6 +104,7 @@ func (s *Server) publicMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/tickets/close", s.handleTicketClose)
 	mux.HandleFunc("GET /api/tickets/messages", s.handleUserMessages)
 	mux.HandleFunc("POST /api/tickets/messages", s.handleUserMessageSend)
+	mux.HandleFunc("GET /api/tickets/events", s.handleUserEvents)
 	mux.HandleFunc("GET /api/meta", s.handleMeta)
 	mux.HandleFunc("POST /api/tickets/view/join", s.handleViewJoin)
 	mux.HandleFunc("GET /api/ws", s.handleUserWS)
@@ -143,6 +148,7 @@ func (s *Server) adminMux() *http.ServeMux {
 	mux.HandleFunc("POST /admin/api/tickets/{id}/view", s.withAdmin(s.handleViewStart))
 	mux.HandleFunc("GET /admin/api/tickets/{id}/messages", s.withAdmin(s.handleAdminMessages))
 	mux.HandleFunc("POST /admin/api/tickets/{id}/messages", s.withAdmin(s.handleAdminMessageSend))
+	mux.HandleFunc("GET /admin/api/events", s.withAdmin(s.handleAdminEvents))
 	mux.HandleFunc("GET /admin/api/ws", s.handleAdminWS)
 	mux.HandleFunc("GET /api/meta", s.handleMeta)
 	mux.HandleFunc("GET /admin/api/passkeys", s.withAdmin(s.handlePasskeys))

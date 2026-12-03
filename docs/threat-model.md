@@ -329,6 +329,8 @@ another origin.
 - Separate admin listener and path; rate limits.
 - Queue cap and automatic expiry.
 - WebSocket message size/frequency limits.
+- SSE subscribers are capped globally, events contain only wake-up metadata,
+  and heartbeats keep idle connections bounded.
 - Edge timeouts and connection limits.
 - Admin can pause ticket creation.
 
@@ -342,6 +344,9 @@ session is replayed.
 
 - `/api/ws` requires the ticket cookie and a `claimed` ticket; `/admin/api/ws`
   requires a valid admin session cookie.
+- `/api/tickets/events` requires an open ticket cookie; `/admin/api/events`
+  requires a valid admin session cookie. SSE payloads contain no ticket or
+  message content.
 - Both endpoints require an allowed `Origin`; cross-origin WebSockets are
   rejected.
 - The hub loads the `view_session` row and verifies `ticket_id` for users and
@@ -469,6 +474,10 @@ These should become automated tests or checklist items.
 ### Ticket chat and demo
 
 - [ ] User messages require the ticket cookie; admin messages require a session.
+- [ ] `/api/tickets/events` requires an open ticket cookie; `/admin/api/events`
+      requires an admin session.
+- [ ] SSE payloads contain only event type and ticket ID, never chat content.
+- [ ] Excess SSE subscribers are rejected by the global cap.
 - [ ] A closed/expired ticket rejects new messages.
 - [ ] Per-ticket message rate limiting works.
 - [ ] Message bodies are length-limited and rendered as text.

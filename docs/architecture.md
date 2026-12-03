@@ -82,7 +82,7 @@ Edge (HAProxy or Caddy)
 Private Docker network
   public-app        one Go binary, public listener
   admin-app         same Go binary, admin listener and separate origin
-  signaling         WebSocket/SSE hub
+  signaling         WebSocket screen hub + SSE update broker
   agent-gateway     device registry and reverse tunnels
   SQLite            single writer, WAL, backups
   coturn            TURN/TLS 443 + UDP relay range
@@ -196,7 +196,8 @@ source-IP ACL.
 
 ### 5.4 Signaling
 
-- WebSocket (or SSE for queue updates) between browsers and the app.
+- WebSocket for screen signaling; SSE for ticket, queue and chat wake-ups
+  between browsers and the app.
 - Authenticated by session/ticket cookie; messages are JSON with a versioned
   schema and strict size limits.
 - Relays WebRTC offers/answers/ICE candidates; never relays arbitrary URLs or
@@ -308,9 +309,9 @@ waiting ──claim──> claimed ──consent──> active ──end──> 
    - per-IP and global rate limits;
    - an HttpOnly ticket cookie tied to the browser.
 3. Admin sees metadata only: reference, name, issue, age, status.
-4. Admin claims the ticket. The user page polls and shows the claimed state.
-   The user and admin can chat from the ticket at any point while it is waiting
-   or claimed.
+4. Admin claims the ticket. The user page receives an SSE wake-up and shows the
+   claimed state. The user and admin can chat from the ticket at any point while
+   it is waiting or claimed.
 5. Admin starts a view; the user sees a consent card. The user chooses a lane:
    - **View:** click “Share screen”, browser picker, WebRTC starts.
    - **Control:** download/run the agent, confirm the ticket reference, agent
@@ -360,7 +361,8 @@ User browser ──HTTPS/WSS──> public app ──signaling──> admin brow
    state and returns the session ID and ICE servers.
 2. Admin opens `/admin/api/ws` and joins the session. The admin browser creates
    a `recvonly` video transceiver.
-3. The user page polls its ticket. A pending view session shows a consent card.
+3. The user page receives an SSE wake-up. A pending view session shows a consent
+   card.
 4. The user clicks **Share screen**. The browser opens its own picker via
    `getDisplayMedia({ video: true, audio: false })`.
 5. The user calls `POST /api/tickets/view/join`, opens `/api/ws`, and joins the
@@ -408,8 +410,9 @@ User browser ──HTTPS/WSS──> public app ──signaling──> admin brow
 ### 8.5 Ticket chat and demo mode
 
 - Ticket chat is separate from the live view chat. It is stored in
-  `ticket_message` and polled over REST, so it survives reconnects and works
-  without a screen session.
+  `ticket_message` and served over REST, so it survives reconnects and works
+  without a screen session. SSE wake-ups deliver changes immediately; polling
+  remains the fallback.
 - The user can chat while the ticket is waiting or claimed; the admin can chat
   from the queue without claiming. Messages are rate-limited per ticket and
   rendered with `textContent`.

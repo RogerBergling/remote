@@ -49,7 +49,9 @@
 
   let csrf = "";
   let pollTimer = null;
+  let eventSource = null;
   let refreshing = false;
+  let queueRefreshQueued = false;
   let viewState = null;
   let pendingCandidates = [];
   let chatState = null;
@@ -204,7 +206,37 @@
     show(dashboardSection, false);
   }
 
+  function stopEvents() {
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+  }
+
+  function startEvents() {
+    if (eventSource) return;
+    eventSource = new EventSource("/admin/api/events");
+    eventSource.addEventListener("message", (event) => {
+      let update;
+      try {
+        update = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (update.type === "message") {
+        if (chatState && chatState.ticketId === update.ticket_id) {
+          loadTicketChat();
+        }
+        return;
+      }
+      if (update.type === "queue") {
+        refreshQueue();
+      }
+    });
+  }
+
   function stopPolling() {
+    stopEvents();
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
@@ -213,6 +245,7 @@
 
   function startPolling() {
     stopPolling();
+    startEvents();
     pollTimer = setInterval(() => {
       if (!document.hidden) refreshQueue();
     }, 5000);
@@ -276,7 +309,10 @@
   }
 
   async function refreshQueue() {
-    if (refreshing) return;
+    if (refreshing) {
+      queueRefreshQueued = true;
+      return;
+    }
     refreshing = true;
     try {
       const data = await api("/admin/api/queue");
@@ -284,6 +320,7 @@
       setError(dashboardError, "");
     } catch (error) {
       if (error.status === 401) {
+        queueRefreshQueued = false;
         stopPolling();
         cleanupView(null, null);
         closeTicketChat();
@@ -295,6 +332,10 @@
       setError(dashboardError, error.message);
     } finally {
       refreshing = false;
+      if (queueRefreshQueued) {
+        queueRefreshQueued = false;
+        refreshQueue();
+      }
     }
   }
 
@@ -1047,7 +1088,18 @@
 
   endViewButton.addEventListener("click", endView);
 
+  function refreshWhenVisible() {
+    if (!document.hidden && !dashboardSection.hidden) {
+      refreshQueue();
+      if (chatState) loadTicketChat();
+    }
+  }
+
+  document.addEventListener("visibilitychange", refreshWhenVisible);
+  window.addEventListener("focus", refreshWhenVisible);
+
   window.addEventListener("beforeunload", () => {
+    stopEvents();
     if (viewState) {
       sendViewSignal({ type: "end", reason: "admin_left" });
     }
