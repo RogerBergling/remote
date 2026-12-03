@@ -1,0 +1,35 @@
+# Remote — Caddy edge example (optional; HAProxy is the primary example).
+#
+# One origin:
+#   /          -> public app 127.0.0.1:8080
+#   /admin...  -> admin app  127.0.0.1:8081
+#
+# The app binds to loopback or a private Docker network. Only Caddy publishes
+# 443. TURN is not HTTP and needs its own IP/port configuration.
+
+{
+	email admin@bergling.net
+}
+
+remote.bergling.net {
+	encode zstd gzip
+
+	@admin path /admin /admin/*
+	handle @admin {
+		reverse_proxy 127.0.0.1:8081
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

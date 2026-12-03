@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Remote — support portal</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">R</span>
+        <span class="brand-name">Remote</span>
+      </div>
+      <span class="badge">Self-hosted support</span>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <section id="demo-banner" class="notice notice-warn demo-banner" hidden>
+      <strong>Demo instance.</strong> This is a public showcase. Messages are visible
+      to the operator and may be removed. Do not share passwords, personal numbers,
+      or sensitive screens.
+    </section>
+
+    <section class="hero">
+      <p class="eyebrow">Remote support for humans</p>
+      <h1>Create a support ticket. Nothing installs without your consent.</h1>
+      <p class="lede">
+        Tell me what is happening. I will claim the ticket and ask before
+        anything is shared. Screen viewing works in your browser; full control
+        only happens with the signed Linux agent.
+      </p>
+    </section>
+
+    <section id="request-section" class="card form-card">
+      <p class="card-kicker">New request</p>
+      <h2>What do you need help with?</h2>
+      <p class="muted">
+        Do not include passwords, personal numbers, or other secrets. A short
+        description is enough.
+      </p>
+      <form id="ticket-form" novalidate>
+        <div class="field">
+          <label for="display-name">Your name</label>
+          <input id="display-name" name="display_name" type="text" maxlength="80"
+                 autocomplete="name" required>
+        </div>
+        <div class="field">
+          <label for="issue">What is happening?</label>
+          <textarea id="issue" name="issue" rows="5" maxlength="2000" required></textarea>
+        </div>
+        <button class="button" type="submit">Create ticket</button>
+        <p id="form-error" class="form-error" role="alert" hidden></p>
+      </form>
+    </section>
+
+    <section id="status-section" class="card status-card" hidden>
+      <p class="card-kicker">Ticket <span id="ticket-ref"></span></p>
+      <h2 id="status-title">Waiting for the admin</h2>
+      <p id="status-detail" class="muted"></p>
+      <p id="status-meta" class="meta"></p>
+      <div class="button-row">
+        <button id="close-ticket" class="button button-secondary" type="button">Cancel ticket</button>
+      </div>
+      <p id="status-error" class="form-error" role="alert" hidden></p>
+    </section>
+
+    <section id="view-section" class="card view-card" hidden>
+      <p class="card-kicker">Screen view</p>
+      <h2 id="view-title">The admin wants to view your screen</h2>
+      <p id="view-detail" class="muted"></p>
+      <div class="button-row">
+        <button id="share-screen" class="button" type="button">Share screen</button>
+        <button id="stop-share" class="button button-secondary" type="button" hidden>Stop sharing</button>
+      </div>
+      <video id="self-preview" class="preview" autoplay muted playsinline hidden></video>
+      <p id="view-error" class="form-error" role="alert" hidden></p>
+      <div id="user-chat" class="chat" hidden>
+        <div id="user-chat-log" class="chat-log" aria-live="polite"></div>
+        <form id="user-chat-form" class="chat-form">
+          <input id="user-chat-input" type="text" maxlength="2000" placeholder="Message the admin" autocomplete="off">
+          <button class="button" type="submit">Send</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="chat-section" class="card chat-card" hidden>
+      <p class="card-kicker">Support chat</p>
+      <h2>Messages with <span id="support-name">Support</span></h2>
+      <div id="chat-log" class="chat-log" aria-live="polite"></div>
+      <form id="chat-form" class="chat-form">
+        <input id="chat-input" type="text" maxlength="2000" placeholder="Write a message" autocomplete="off">
+        <button class="button" type="submit">Send</button>
+      </form>
+      <p id="chat-error" class="form-error" role="alert" hidden></p>
+    </section>
+
+    <section class="grid" aria-label="Support lanes">
+      <article class="card">
+        <p class="card-kicker">No install</p>
+        <h2>Support View</h2>
+        <p>
+          You share a screen, window, or tab from the browser picker. I can see
+          it, chat, and point at things. No keyboard or mouse events are sent to
+          your operating system.
+        </p>
+        <ul class="ticks">
+          <li>Explicit browser consent</li>
+          <li>View-only by design</li>
+          <li>You can stop at any time</li>
+        </ul>
+      </article>
+
+      <article class="card">
+        <p class="card-kicker">Needs the agent</p>
+        <h2>Support Control</h2>
+        <p>
+          Full control uses the Linux agent: one static binary, outbound-only,
+          Ed25519 device identity, and a visible stop control. It never opens an
+          inbound port.
+        </p>
+        <ul class="ticks">
+          <li>Signed binary and updates</li>
+          <li>Explicit capability list</li>
+          <li>No unattended access without it</li>
+        </ul>
+      </article>
+    </section>
+
+    <section class="security">
+      <h2>Security boundaries</h2>
+      <div class="security-grid">
+        <div>
+          <h3>Your browser is not a remote shell</h3>
+          <p>View-only means view-only. Input injection requires the agent and your consent.</p>
+        </div>
+        <div>
+          <h3>Only 443 is exposed</h3>
+          <p>TLS ends at the edge. Application ports stay on the private network.</p>
+        </div>
+        <div>
+          <h3>No account needed</h3>
+          <p>A ticket is a short-lived request, not a persistent account.</p>
+        </div>
+        <div>
+          <h3>No analytics</h3>
+          <p>No third-party scripts, trackers, or CDNs on this page.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p>Remote · Phase 2</p>
+      <p class="muted">No analytics. No third-party scripts.</p>
+    </div>
+  </footer>
+
+  <script src="/assets/public.js" defer></script>
+</body>
+</html>

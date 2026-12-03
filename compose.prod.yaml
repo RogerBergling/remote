@@ -1,0 +1,32 @@
+services:
+  remote:
+    image: ghcr.io/rogerbergling/remote:${IMAGE_TAG:-latest}
+    env_file: .env
+    environment:
+      LISTEN_PUBLIC: 0.0.0.0:8080
+      LISTEN_ADMIN: 0.0.0.0:8081
+      LISTEN_HEALTH: 0.0.0.0:8082
+      DATABASE_PATH: /data/remote.db
+    # Publish only on loopback; HAProxy terminates TLS and routes:
+    #   /       -> 127.0.0.1:8080
+    #   /admin  -> 127.0.0.1:8081
+    # Health stays private on 127.0.0.1:8082.
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
+      - "127.0.0.1:8082:8082"
+    volumes:
+      - remote-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 256
+    restart: unless-stopped
+
+volumes:
+  remote-data:

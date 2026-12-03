@@ -1,0 +1,842 @@
+(() => {
+  "use strict";
+
+  const el = (id) => document.getElementById(id);
+  const bootSection = el("boot-section");
+  const bootstrapSection = el("bootstrap-section");
+  const loginSection = el("login-section");
+  const dashboardSection = el("dashboard-section");
+  const bootstrapForm = el("bootstrap-form");
+  const loginForm = el("login-form");
+  const bootstrapError = el("bootstrap-error");
+  const loginError = el("login-error");
+  const dashboardError = el("dashboard-error");
+  const dashboardMessage = el("dashboard-message");
+  const queueList = el("queue-list");
+  const queueEmpty = el("queue-empty");
+  const queueCount = el("queue-count");
+  const adminIdentity = el("admin-identity");
+  const adminBadge = el("admin-badge");
+  const viewSection = el("view-section");
+  const viewTitle = el("view-title");
+  const viewStatus = el("view-status");
+  const viewTicket = el("view-ticket");
+  const adminVideo = el("admin-video");
+  const endViewButton = el("end-view");
+  const viewError = el("view-error");
+  const adminChat = el("admin-chat");
+  const adminChatLog = el("admin-chat-log");
+  const adminChatForm = el("admin-chat-form");
+  const adminChatInput = el("admin-chat-input");
+  const ticketChatSection = el("ticket-chat-section");
+  const ticketChatTitle = el("ticket-chat-title");
+  const ticketChatLog = el("ticket-chat-log");
+  const ticketChatForm = el("ticket-chat-form");
+  const ticketChatInput = el("ticket-chat-input");
+  const ticketChatError = el("ticket-chat-error");
+
+  let csrf = "";
+  let pollTimer = null;
+  let refreshing = false;
+  let viewState = null;
+  let pendingCandidates = [];
+  let chatState = null;
+
+  function show(node, visible) {
+    node.hidden = !visible;
+  }
+
+  function setError(node, message) {
+    if (!message) {
+      node.textContent = "";
+      node.hidden = true;
+      return;
+    }
+    node.textContent = message;
+    node.hidden = false;
+  }
+
+  function setMessage(node, message) {
+    if (!message) {
+      node.textContent = "";
+      node.hidden = true;
+      return;
+    }
+    node.textContent = message;
+    node.hidden = false;
+  }
+
+  function b64urlToBuf(value) {
+    const padded = value + "=".repeat((4 - (value.length % 4)) % 4);
+    const base64 = padded.replace(/-/g, "+").replace(/_/g, "/");
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  }
+
+  function bufToB64url(value) {
+    if (!value) return null;
+    const bytes = new Uint8Array(value);
+    let binary = "";
+    for (const byte of bytes) {
+      binary += String.fromCharCode(byte);
+    }
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function decodeCreationOptions(options) {
+    const pk = options.publicKey;
+    pk.challenge = b64urlToBuf(pk.challenge);
+    pk.user.id = b64urlToBuf(pk.user.id);
+    if (Array.isArray(pk.excludeCredentials)) {
+      for (const credential of pk.excludeCredentials) {
+        credential.id = b64urlToBuf(credential.id);
+      }
+    }
+    return options;
+  }
+
+  function decodeRequestOptions(options) {
+    const pk = options.publicKey;
+    pk.challenge = b64urlToBuf(pk.challenge);
+    if (Array.isArray(pk.allowCredentials)) {
+      for (const credential of pk.allowCredentials) {
+        credential.id = b64urlToBuf(credential.id);
+      }
+    }
+    return options;
+  }
+
+  function credentialJSON(credential, isCreate) {
+    const response = isCreate
+      ? {
+          clientDataJSON: bufToB64url(credential.response.clientDataJSON),
+          attestationObject: bufToB64url(credential.response.attestationObject),
+          transports: credential.response.getTransports
+            ? credential.response.getTransports()
+            : [],
+        }
+      : {
+          clientDataJSON: bufToB64url(credential.response.clientDataJSON),
+          authenticatorData: bufToB64url(credential.response.authenticatorData),
+          signature: bufToB64url(credential.response.signature),
+          userHandle: credential.response.userHandle
+            ? bufToB64url(credential.response.userHandle)
+            : null,
+        };
+
+    return {
+      id: credential.id,
+      rawId: bufToB64url(credential.rawId),
+      type: credential.type,
+      response,
+      clientExtensionResults: credential.getClientExtensionResults
+        ? credential.getClientExtensionResults()
+        : {},
+      authenticatorAttachment: credential.authenticatorAttachment || undefined,
+    };
+  }
+
+  async function api(path, options = {}) {
+    const headers = new Headers(options.headers || {});
+    if (options.body && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+    if (csrf) {
+      headers.set("X-CSRF-Token", csrf);
+    }
+    const response = await fetch(path, {
+      credentials: "same-origin",
+      ...options,
+      headers,
+    });
+
+    let data = null;
+    const text = await response.text();
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+    }
+    if (!response.ok) {
+      const error = new Error((data && data.message) || `Request failed (${response.status})`);
+      error.status = response.status;
+      error.data = data;
+      throw error;
+    }
+    return data;
+  }
+
+  function formatDate(value) {
+    if (!value) return "—";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    return date.toLocaleString();
+  }
+
+  function hideAll() {
+    show(bootSection, false);
+    show(bootstrapSection, false);
+    show(loginSection, false);
+    show(dashboardSection, false);
+  }
+
+  function stopPolling() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function startPolling() {
+    stopPolling();
+    pollTimer = setInterval(() => {
+      if (!document.hidden) refreshQueue();
+    }, 5000);
+  }
+
+  async function load() {
+    hideAll();
+    setError(bootstrapError, "");
+    setError(loginError, "");
+    setError(dashboardError, "");
+    setMessage(dashboardMessage, "");
+
+    let status;
+    try {
+      status = await api("/admin/api/bootstrap/status");
+    } catch (error) {
+      show(loginSection, true);
+      setError(loginError, error.message);
+      return;
+    }
+
+    if (status.needs_bootstrap) {
+      const token = new URLSearchParams(window.location.search).get("token");
+      if (token) {
+        show(bootstrapSection, true);
+      } else {
+        show(bootSection, true);
+      }
+      return;
+    }
+
+    try {
+      const session = await api("/admin/api/session");
+      csrf = session.csrf;
+      adminIdentity.textContent = `${session.display_name} (@${session.username})`;
+      adminBadge.textContent = session.step_up_fresh ? "Verified" : "Signed in";
+      show(dashboardSection, true);
+      await refreshQueue();
+      startPolling();
+    } catch (error) {
+      csrf = "";
+      show(loginSection, true);
+      if (error.status !== 401) {
+        setError(loginError, error.message);
+      }
+    }
+  }
+
+  async function refreshQueue() {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      const data = await api("/admin/api/queue");
+      renderQueue(data.tickets || []);
+      setError(dashboardError, "");
+    } catch (error) {
+      if (error.status === 401) {
+        stopPolling();
+        cleanupView(null, null);
+        closeTicketChat();
+        csrf = "";
+        hideAll();
+        show(loginSection, true);
+        return;
+      }
+      setError(dashboardError, error.message);
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  function appendChat(log, from, text) {
+    const line = document.createElement("p");
+    line.className = "chat-line";
+    const who = document.createElement("strong");
+    who.textContent = `${from}: `;
+    line.append(who, document.createTextNode(text));
+    log.append(line);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function openTicketChat(ticket) {
+    if (chatState && chatState.ticketId === ticket.id) {
+      show(ticketChatSection, true);
+      return;
+    }
+    closeTicketChat();
+    chatState = {
+      ticketId: ticket.id,
+      ticket,
+      after: 0,
+      seen: new Set(),
+      timer: null,
+    };
+    ticketChatTitle.textContent = `${ticket.reference} · ${ticket.display_name}`;
+    ticketChatLog.replaceChildren();
+    setError(ticketChatError, "");
+    ticketChatInput.disabled = false;
+    ticketChatForm.querySelector("button[type=submit]").disabled = false;
+    show(ticketChatSection, true);
+    loadTicketChat();
+    chatState.timer = setInterval(loadTicketChat, 3000);
+  }
+
+  function closeTicketChat() {
+    if (chatState && chatState.timer) {
+      clearInterval(chatState.timer);
+    }
+    chatState = null;
+    show(ticketChatSection, false);
+  }
+
+  async function loadTicketChat() {
+    const state = chatState;
+    if (!state) return;
+    try {
+      const data = await api(`/admin/api/tickets/${encodeURIComponent(state.ticketId)}/messages?after=${state.after}`);
+      if (chatState !== state) return;
+      for (const message of data.messages || []) {
+        appendTicketMessage(message);
+      }
+      setError(ticketChatError, "");
+    } catch (error) {
+      if (chatState !== state) return;
+      if (error.status === 401) {
+        closeTicketChat();
+        return;
+      }
+      setError(ticketChatError, error.message);
+    }
+  }
+
+  function appendTicketMessage(message) {
+    if (!chatState || !message || !message.id || chatState.seen.has(message.id)) return;
+    chatState.seen.add(message.id);
+    const when = Date.parse(message.created_at);
+    if (!Number.isNaN(when)) {
+      const seconds = Math.floor(when / 1000);
+      if (seconds > chatState.after) chatState.after = seconds;
+    }
+    const label = message.sender === "admin" ? "You" : (chatState.ticket.display_name || "User");
+    appendChat(ticketChatLog, label, message.body);
+  }
+
+  function wsURL(path) {
+    const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${scheme}//${window.location.host}${path}`;
+  }
+
+  function sendViewSignal(message) {
+    if (viewState && viewState.ws && viewState.ws.readyState === WebSocket.OPEN) {
+      viewState.ws.send(JSON.stringify(message));
+    }
+  }
+
+  function setViewStatus(text, warn) {
+    viewStatus.textContent = text;
+    viewStatus.className = warn ? "badge badge-warn" : "badge";
+  }
+
+  function flushViewCandidates() {
+    if (!viewState || !viewState.pc || !viewState.pc.remoteDescription) return;
+    for (const candidate of pendingCandidates.splice(0)) {
+      viewState.pc.addIceCandidate(candidate).catch(() => {});
+    }
+  }
+
+  function cleanupView(title, detail) {
+    if (viewState) {
+      if (viewState.pc) viewState.pc.close();
+      if (viewState.ws) viewState.ws.close();
+    }
+    viewState = null;
+    pendingCandidates = [];
+    adminVideo.srcObject = null;
+    show(adminVideo, false);
+    show(adminChat, false);
+    endViewButton.hidden = true;
+    if (title) {
+      show(viewSection, true);
+      viewTitle.textContent = title;
+      viewTicket.textContent = detail || "";
+      setViewStatus("ended", false);
+    } else {
+      show(viewSection, false);
+    }
+  }
+
+  function setupAdminPeer(join, ticket) {
+    const pc = new RTCPeerConnection({
+      iceServers: join.ice_servers || [],
+      iceTransportPolicy: join.force_relay ? "relay" : "all",
+    });
+    pc.addTransceiver("video", { direction: "recvonly" });
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate) {
+        sendViewSignal({ type: "ice", candidate: event.candidate.toJSON() });
+      }
+    };
+
+    pc.ontrack = (event) => {
+      const stream = event.streams && event.streams[0]
+        ? event.streams[0]
+        : new MediaStream([event.track]);
+      adminVideo.srcObject = stream;
+      show(adminVideo, true);
+      setViewStatus("connected", false);
+      viewTicket.textContent = `Ticket ${ticket.reference} · ${ticket.display_name}`;
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (!viewState || viewState.pc !== pc) return;
+      if (pc.connectionState === "failed") {
+        setError(viewError, "The screen connection failed. Ask the user to share again.");
+        setViewStatus("failed", true);
+      } else if (pc.connectionState === "disconnected") {
+        setViewStatus("disconnected", true);
+      }
+    };
+
+    viewState.pc = pc;
+  }
+
+  function openAdminWS(sessionId) {
+    const ws = new WebSocket(wsURL("/admin/api/ws"));
+    viewState.ws = ws;
+
+    ws.addEventListener("open", () => {
+      ws.send(JSON.stringify({ type: "join", session_id: sessionId }));
+    });
+
+    ws.addEventListener("message", async (event) => {
+      let message;
+      try {
+        message = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (!viewState) return;
+
+      if (message.type === "peer_ready") {
+        if (viewState.hasOffer) return;
+        try {
+          const offer = await viewState.pc.createOffer();
+          await viewState.pc.setLocalDescription(offer);
+          viewState.hasOffer = true;
+          sendViewSignal({ type: "offer", sdp: viewState.pc.localDescription });
+          setViewStatus("connecting", true);
+          viewTitle.textContent = "User connected";
+          show(adminChat, true);
+        } catch (error) {
+          setError(viewError, error.message || "Could not create the screen offer.");
+        }
+        return;
+      }
+
+      if (message.type === "answer") {
+        try {
+          await viewState.pc.setRemoteDescription(message.sdp);
+          flushViewCandidates();
+        } catch (error) {
+          setError(viewError, error.message || "Could not accept the screen answer.");
+        }
+        return;
+      }
+
+      if (message.type === "ice") {
+        if (!message.candidate) return;
+        if (viewState.pc && viewState.pc.remoteDescription) {
+          viewState.pc.addIceCandidate(message.candidate).catch(() => {});
+        } else {
+          pendingCandidates.push(message.candidate);
+        }
+        return;
+      }
+
+      if (message.type === "chat") {
+        appendChat(adminChatLog, message.from === "user" ? "User" : "Admin", message.text);
+        return;
+      }
+
+      if (message.type === "state") {
+        setViewStatus(message.status || "active", message.status !== "active");
+        return;
+      }
+
+      if (message.type === "ended") {
+        const reason = message.reason === "user_stopped" ? "The user stopped sharing." : "The screen view ended.";
+        cleanupView("Screen view ended", reason);
+        return;
+      }
+
+      if (message.type === "error") {
+        setError(viewError, message.message || "Signaling error.");
+      }
+    });
+
+    ws.addEventListener("close", () => {
+      if (!viewState) return;
+      cleanupView("Screen view ended", "The user or the server closed the connection.");
+    });
+  }
+
+  async function performStepUp() {
+    const stepOptions = await api("/admin/api/stepup/begin", {
+      method: "POST",
+      body: "{}",
+    });
+    const assertion = await navigator.credentials.get(decodeRequestOptions(stepOptions));
+    if (!assertion) throw new Error("Verification was cancelled.");
+    await api("/admin/api/stepup/finish", {
+      method: "POST",
+      body: JSON.stringify(credentialJSON(assertion, false)),
+    });
+  }
+
+  async function startView(ticket) {
+    if (viewState) {
+      setError(dashboardError, "End the current screen view before starting another.");
+      return;
+    }
+    setError(viewError, "");
+    setError(dashboardError, "");
+    show(viewSection, true);
+    viewTitle.textContent = `Starting view for ${ticket.reference}`;
+    viewTicket.textContent = `Ticket ${ticket.reference} · ${ticket.display_name}`;
+    setViewStatus("starting", true);
+    endViewButton.hidden = false;
+    show(adminVideo, false);
+    show(adminChat, false);
+
+    const attempt = async () => api(`/admin/api/tickets/${encodeURIComponent(ticket.id)}/view`, {
+      method: "POST",
+      body: "{}",
+    });
+
+    try {
+      let join;
+      try {
+        join = await attempt();
+      } catch (error) {
+        if (error.status === 403 && error.data && error.data.error === "step_up_required") {
+          setViewStatus("verifying", true);
+          viewTitle.textContent = "Verify with your passkey";
+          viewTicket.textContent = "A fresh passkey assertion is required before starting a screen view.";
+          await performStepUp();
+          join = await attempt();
+        } else {
+          throw error;
+        }
+      }
+
+      viewState = {
+        sessionId: join.session_id,
+        ticket,
+        pc: null,
+        ws: null,
+        hasOffer: false,
+      };
+      setupAdminPeer(join, ticket);
+      openAdminWS(join.session_id);
+      setViewStatus("waiting", true);
+      viewTitle.textContent = "Waiting for the user";
+      viewTicket.textContent = `Ticket ${ticket.reference} · ${ticket.display_name}`;
+    } catch (error) {
+      cleanupView("Could not start the view", error.message);
+      setError(viewError, error.message);
+    }
+  }
+
+  function endView() {
+    sendViewSignal({ type: "end", reason: "admin_ended" });
+    cleanupView("Screen view ended", "The user was notified.");
+  }
+
+  function renderQueue(tickets) {
+    queueList.replaceChildren();
+    queueCount.textContent = String(tickets.length);
+    show(queueEmpty, tickets.length === 0);
+
+    for (const ticket of tickets) {
+      const card = document.createElement("article");
+      card.className = "ticket";
+
+      const head = document.createElement("div");
+      head.className = "ticket-head";
+
+      const reference = document.createElement("span");
+      reference.className = "ticket-ref";
+      reference.textContent = ticket.reference;
+
+      const badge = document.createElement("span");
+      badge.className = ticket.status === "waiting" ? "badge badge-warn" : "badge";
+      badge.textContent = ticket.status;
+
+      head.append(reference, badge);
+
+      const title = document.createElement("h3");
+      title.textContent = ticket.display_name;
+
+      const issue = document.createElement("p");
+      issue.className = "ticket-issue";
+      issue.textContent = ticket.issue;
+
+      const meta = document.createElement("p");
+      meta.className = "meta";
+      meta.textContent = `Created ${formatDate(ticket.created_at)} · Expires ${formatDate(ticket.expires_at)}`;
+
+      const actions = document.createElement("div");
+      actions.className = "button-row";
+
+      if (ticket.status === "waiting" || ticket.status === "claimed") {
+        const chat = document.createElement("button");
+        chat.type = "button";
+        chat.className = "button button-secondary";
+        chat.textContent = "Chat";
+        chat.addEventListener("click", () => openTicketChat(ticket));
+        actions.append(chat);
+      }
+
+      if (ticket.status === "waiting") {
+        const claim = document.createElement("button");
+        claim.type = "button";
+        claim.className = "button";
+        claim.textContent = "Claim ticket";
+        claim.addEventListener("click", () => claimTicket(ticket.id, claim));
+        actions.append(claim);
+      }
+
+      if (ticket.status === "claimed") {
+        const viewButton = document.createElement("button");
+        viewButton.type = "button";
+        viewButton.className = "button";
+        viewButton.textContent = ticket.view_session ? "Open view" : "View screen";
+        viewButton.addEventListener("click", () => startView(ticket));
+        actions.append(viewButton);
+
+        const close = document.createElement("button");
+        close.type = "button";
+        close.className = "button button-secondary";
+        close.textContent = "Close ticket";
+        close.addEventListener("click", () => closeTicket(ticket.id, close));
+        actions.append(close);
+      }
+
+      card.append(head, title, issue, meta, actions);
+      queueList.append(card);
+    }
+  }
+
+  async function claimTicket(id, button) {
+    button.disabled = true;
+    setError(dashboardError, "");
+    try {
+      await api(`/admin/api/tickets/${encodeURIComponent(id)}/claim`, {
+        method: "POST",
+        body: "{}",
+      });
+      setMessage(dashboardMessage, "Ticket claimed.");
+      await refreshQueue();
+    } catch (error) {
+      setError(dashboardError, error.message);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function closeTicket(id, button) {
+    button.disabled = true;
+    setError(dashboardError, "");
+    try {
+      await api(`/admin/api/tickets/${encodeURIComponent(id)}/close`, {
+        method: "POST",
+        body: "{}",
+      });
+      setMessage(dashboardMessage, "Ticket closed.");
+      await refreshQueue();
+    } catch (error) {
+      setError(dashboardError, error.message);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  bootstrapForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    setError(bootstrapError, "");
+    const token = new URLSearchParams(window.location.search).get("token");
+    const username = el("bootstrap-username").value.trim();
+    const displayName = el("bootstrap-display-name").value.trim();
+    if (!token) {
+      setError(bootstrapError, "The bootstrap token is missing from the URL.");
+      return;
+    }
+    if (!window.PublicKeyCredential) {
+      setError(bootstrapError, "This browser does not support passkeys.");
+      return;
+    }
+    const button = bootstrapForm.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      const options = await api("/admin/api/bootstrap/begin", {
+        method: "POST",
+        body: JSON.stringify({
+          token,
+          username,
+          display_name: displayName,
+        }),
+      });
+      const credential = await navigator.credentials.create(decodeCreationOptions(options));
+      if (!credential) throw new Error("Passkey creation was cancelled.");
+      await api("/admin/api/bootstrap/finish", {
+        method: "POST",
+        body: JSON.stringify(credentialJSON(credential, true)),
+      });
+      window.history.replaceState({}, "", "/admin");
+      await load();
+    } catch (error) {
+      setError(bootstrapError, error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  loginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    setError(loginError, "");
+    const username = el("login-username").value.trim();
+    if (!username) {
+      setError(loginError, "Enter your username.");
+      return;
+    }
+    if (!window.PublicKeyCredential) {
+      setError(loginError, "This browser does not support passkeys.");
+      return;
+    }
+    const button = loginForm.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      const options = await api("/admin/api/login/begin", {
+        method: "POST",
+        body: JSON.stringify({ username }),
+      });
+      const credential = await navigator.credentials.get(decodeRequestOptions(options));
+      if (!credential) throw new Error("Passkey verification was cancelled.");
+      await api("/admin/api/login/finish", {
+        method: "POST",
+        body: JSON.stringify(credentialJSON(credential, false)),
+      });
+      await load();
+    } catch (error) {
+      setError(loginError, error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  el("add-passkey").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    setError(dashboardError, "");
+    setMessage(dashboardMessage, "");
+    try {
+      await performStepUp();
+
+      const createOptions = await api("/admin/api/passkeys/begin", {
+        method: "POST",
+        body: "{}",
+      });
+      const credential = await navigator.credentials.create(decodeCreationOptions(createOptions));
+      if (!credential) throw new Error("Passkey creation was cancelled.");
+      await api("/admin/api/passkeys/finish", {
+        method: "POST",
+        body: JSON.stringify(credentialJSON(credential, true)),
+      });
+      setMessage(dashboardMessage, "Passkey added.");
+    } catch (error) {
+      setError(dashboardError, error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  ticketChatForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!chatState) return;
+    const text = ticketChatInput.value.trim();
+    if (!text) return;
+    const button = ticketChatForm.querySelector("button[type=submit]");
+    button.disabled = true;
+    setError(ticketChatError, "");
+    try {
+      const message = await api(`/admin/api/tickets/${encodeURIComponent(chatState.ticketId)}/messages`, {
+        method: "POST",
+        body: JSON.stringify({ body: text }),
+      });
+      appendTicketMessage(message);
+      ticketChatInput.value = "";
+    } catch (error) {
+      setError(ticketChatError, error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  el("close-ticket-chat").addEventListener("click", closeTicketChat);
+
+  adminChatForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = adminChatInput.value.trim();
+    if (!text) return;
+    if (!viewState || !viewState.ws || viewState.ws.readyState !== WebSocket.OPEN) {
+      setError(viewError, "The user is not connected yet.");
+      return;
+    }
+    viewState.ws.send(JSON.stringify({ type: "chat", text }));
+    appendChat(adminChatLog, "You", text);
+    adminChatInput.value = "";
+  });
+
+  endViewButton.addEventListener("click", endView);
+
+  window.addEventListener("beforeunload", () => {
+    if (viewState) {
+      sendViewSignal({ type: "end", reason: "admin_left" });
+    }
+  });
+
+  el("logout").addEventListener("click", async () => {
+    cleanupView(null, null);
+    closeTicketChat();
+    setError(dashboardError, "");
+    try {
+      await api("/admin/api/logout", { method: "POST", body: "{}" });
+    } catch {
+      // The cookie may already be gone; show the login form anyway.
+    }
+    stopPolling();
+    csrf = "";
+    await load();
+  });
+
+  load();
+})();

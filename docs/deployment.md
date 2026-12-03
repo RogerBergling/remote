@@ -1,0 +1,259 @@
+# Remote — deployment
+
+This is the operational guide. The architecture is in
+[architecture.md](architecture.md), the threat model in
+[threat-model.md](threat-model.md), and the edge/TURN examples under
+[`deploy/`](../deploy/).
+
+---
+
+## Container image
+
+The published multi-arch image is:
+
+```text
+ghcr.io/rogerbergling/remote:latest
+ghcr.io/rogerbergling/remote:main
+ghcr.io/rogerbergling/remote:sha-<commit>
+ghcr.io/rogerbergling/remote:v<tag>
+```
+
+`main` pushes publish `latest`, `main`, and `sha-<short>`. Version tags publish
+the tag name. The image is built for `linux/amd64` and `linux/arm64` with SBOM
+and provenance.
+
+If the package is private, authenticate before pulling:
+
+```bash
+echo "$CR_PAT" | docker login ghcr.io -u YOUR_GITHUB_USERNAME --password-stdin
+docker pull ghcr.io/rogerbergling/remote:latest
+```
+
+A personal access token needs `read:packages`. Make the package public once in
+**GitHub → Packages → remote → Package settings → Change visibility → Public**
+if anonymous pulls are required. A public repository does not automatically
+make its GHCR package public.
+
+---
+
+## Production layout
+
+```text
+Internet 443/tcp
+  HAProxy
+    TLS + HSTS + rate limits
+    /       -> 127.0.0.1:8080   public app
+    /admin  -> 127.0.0.1:8081   admin app
+  127.0.0.1:8082                private health
+
+coturn (separate IP/ports)       TURN/TLS + relay
+```
+
+The app publishes only loopback ports in `compose.prod.yaml`. Do not expose
+8080/8081/8082 to the internet. The admin listener is not public just because
+HAProxy can reach it; use the `/admin` route and optional source ACL.
+
+See [deploy/haproxy.cfg](../deploy/haproxy.cfg) and
+[deploy/certs/README.md](../deploy/certs/README.md).
+
+---
+
+## 1. Configure
+
+```bash
+cp .env.example .env
+chmod 600 .env
+```
+
+Minimum production values:
+
+```env
+APP_ENV=production
+PUBLIC_ORIGIN=https://remote.bergling.net
+ADMIN_ORIGINS=https://remote.bergling.net
+WEBAUTHN_RP_IDS=remote.bergling.net
+RP_DISPLAY_NAME=Remote
+SUPPORT_NAME=Roger
+DATABASE_PATH=/data/remote.db
+LISTEN_PUBLIC=127.0.0.1:8080
+LISTEN_ADMIN=127.0.0.1:8081
+LISTEN_HEALTH=127.0.0.1:8082
+SESSION_KEY=<openssl rand -base64 48>
+TICKET_HMAC_KEY=<different openssl rand -base64 48>
+```
+
+WebAuthn requires HTTPS or `localhost`. A plain HTTP admin origin on a
+non-localhost hostname is rejected at startup. Backend ports may use plain HTTP
+inside the private network.
+
+WebRTC (optional but recommended for internet users):
+
+```env
+STUN_URLS=stun:turn.bergling.net:3478
+TURN_URLS=turn:turn.bergling.net:3478?transport=udp,turns:turn.bergling.net:443?transport=tcp
+TURN_SECRET=<same value as coturn static-auth-secret>
+TURN_FORCE_RELAY=false
+```
+
+See [deploy/turn](../deploy/turn).
+
+Demo instance:
+
+```env
+DEMO_MODE=true
+SUPPORT_NAME=Roger
+DATABASE_PATH=/data/demo.db
+PUBLIC_ORIGIN=https://demo.bergling.net
+ADMIN_ORIGINS=https://demo.bergling.net
+WEBAUTHN_RP_IDS=demo.bergling.net
+```
+
+Use a separate database/volume and clear it periodically. Do not put real
+secrets or fleet access in the demo.
+
+---
+
+## 2. Start
+
+Pull and start the published image:
+
+```bash
+docker compose -f compose.prod.yaml pull
+docker compose -f compose.prod.yaml up -d
+```
+
+Or build locally:
+
+```bash
+docker compose up -d --build
+```
+
+The container runs non-root, read-only, with all capabilities dropped and no
+Docker socket. The image creates `/data` owned by UID/GID `65532`. For a bind
+mount, `chown 65532:65532 ./data`.
+
+---
+
+## 3. Bootstrap the admin
+
+If no administrator exists, the server logs a one-time URL:
+
+```bash
+docker compose -f compose.prod.yaml logs --tail=30
+```
+
+Look for:
+
+```text
+bootstrap required: open this single-use URL, then enroll a passkey
+  url=https://remote.bergling.net/admin/bootstrap?token=...
+```
+
+Open it, choose a username and display name, and enroll the first passkey. The
+token is single-use and expires after 24 hours. Add a second passkey from the
+dashboard using a different authenticator or device.
+
+There are no recovery codes yet. If all passkeys are lost, recovery requires
+host-level database intervention.
+
+---
+
+## 4. Verify
+
+```bash
+curl -fsS http://127.0.0.1:8082/healthz
+curl -fsSI https://remote.bergling.net/
+curl -fsSI https://remote.bergling.net/admin
+```
+
+Expected:
+
+- `/healthz` returns JSON with `"status":"ok"` and the current phase.
+- Public and admin pages return `200` over HTTPS.
+- `/admin` requires a passkey; the public page does not expose admin routes.
+- `/api/meta` returns the demo flag and support name.
+- The bootstrap URL is absent from logs after setup.
+
+Screen view check:
+
+1. Create a ticket in a private browser window.
+2. Sign in as admin at `/admin`, claim the ticket, click **View screen**, and
+   verify with a passkey.
+3. The user clicks **Share screen** and selects a window.
+4. Video and chat should work. End the view and close the ticket.
+
+If video fails on a remote network, check TURN URLs, the shared secret, and the
+relay ports. `TURN_FORCE_RELAY=true` is a useful diagnostic but costs bandwidth.
+
+---
+
+## 5. Update
+
+```bash
+docker compose -f compose.prod.yaml pull
+docker compose -f compose.prod.yaml up -d --force-recreate
+curl -fsS http://127.0.0.1:8082/healthz
+```
+
+Pin `IMAGE_TAG` to a reviewed version or digest for production. Keep a database
+backup before migrations.
+
+Rollback:
+
+```bash
+IMAGE_TAG=sha-<previous> docker compose -f compose.prod.yaml up -d
+```
+
+---
+
+## 6. Backups
+
+The database is SQLite in WAL mode under the `remote-data` volume.
+
+```bash
+docker compose -f compose.prod.yaml exec remote \
+  sh -c 'cp /data/remote.db /data/remote-backup.db'
+```
+
+Distroless images have no shell, so use a short-lived helper container or copy
+the volume from the host instead:
+
+```bash
+docker run --rm -v remote_remote-data:/data -v "$PWD":/backup alpine \
+  sh -c 'cp /data/remote.db /backup/remote-$(date -u +%Y%m%d).db'
+```
+
+Encrypt backups at rest and test a restore. The database contains ticket
+metadata, chat, audit events, passkey public keys, and session hashes.
+
+---
+
+## 7. Demo
+
+Run the demo as a separate deployment:
+
+- separate hostname (`demo.bergling.net`),
+- separate `.env`,
+- separate database and volume,
+- `DEMO_MODE=true`,
+- no production TURN secret unless intended,
+- periodic data reset.
+
+The public page shows a demo banner. Anyone can create a ticket, chat, and
+request a view; the admin plane is still passkey-protected. Screen sharing is
+real if a visitor chooses it.
+
+---
+
+## 8. Operations checklist
+
+- [ ] 443/tcp only at the edge; 8080/8081/8082 loopback only.
+- [ ] Admin `/admin` protected by passkey and HTTPS.
+- [ ] HAProxy HSTS and rate limits enabled.
+- [ ] TURN on a separate IP/ports, private peer ranges denied.
+- [ ] `SESSION_KEY` and `TICKET_HMAC_KEY` are long, random, and different.
+- [ ] `TURN_SECRET` matches coturn.
+- [ ] Two admin passkeys enrolled.
+- [ ] Database backups tested.
+- [ ] GHCR image pinned by tag/digest.
+- [ ] Demo uses separate data and no real secrets.

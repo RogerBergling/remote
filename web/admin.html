@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Remote — admin</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">R</span>
+        <span class="brand-name">Remote admin</span>
+      </div>
+      <span id="admin-badge" class="badge">Passkey required</span>
+    </div>
+  </header>
+
+  <main id="main" class="wrap narrow">
+    <section id="boot-section" class="hero" hidden>
+      <p class="eyebrow">Setup required</p>
+      <h1>Open the one-time bootstrap URL.</h1>
+      <p class="lede">
+        The server printed a single-use setup URL to its logs on first start.
+        Open that URL to enroll the first passkey. It expires after 24 hours.
+      </p>
+    </section>
+
+    <section id="bootstrap-section" class="card form-card" hidden>
+      <p class="card-kicker">First run</p>
+      <h2>Create the administrator passkey</h2>
+      <p class="muted">
+        This is the only account. Use a hardware security key or a platform
+        passkey with user verification. You can add a second passkey later.
+      </p>
+      <form id="bootstrap-form" novalidate>
+        <div class="field">
+          <label for="bootstrap-username">Username</label>
+          <input id="bootstrap-username" name="username" type="text" maxlength="64"
+                 autocomplete="username" required>
+        </div>
+        <div class="field">
+          <label for="bootstrap-display-name">Display name</label>
+          <input id="bootstrap-display-name" name="display_name" type="text" maxlength="100"
+                 autocomplete="name" required>
+        </div>
+        <button class="button" type="submit">Enroll passkey</button>
+        <p id="bootstrap-error" class="form-error" role="alert" hidden></p>
+      </form>
+    </section>
+
+    <section id="login-section" class="card form-card" hidden>
+      <p class="card-kicker">Admin sign-in</p>
+      <h2>Sign in with your passkey</h2>
+      <p class="muted">
+        Username first, then the browser asks for your passkey. There is no
+        password and no email reset.
+      </p>
+      <form id="login-form" novalidate>
+        <div class="field">
+          <label for="login-username">Username</label>
+          <input id="login-username" name="username" type="text" maxlength="64"
+                 autocomplete="username webauthn" required>
+        </div>
+        <button class="button" type="submit">Continue with passkey</button>
+        <p id="login-error" class="form-error" role="alert" hidden></p>
+      </form>
+    </section>
+
+    <section id="dashboard-section" hidden>
+      <div class="admin-head">
+        <div>
+          <p class="eyebrow">Admin plane</p>
+          <h1 id="admin-title">Support queue</h1>
+          <p class="muted" id="admin-identity"></p>
+        </div>
+        <div class="button-row">
+          <button id="add-passkey" class="button button-secondary" type="button">Add passkey</button>
+          <button id="logout" class="button button-secondary" type="button">Sign out</button>
+        </div>
+      </div>
+
+      <p id="dashboard-error" class="form-error" role="alert" hidden></p>
+      <p id="dashboard-message" class="form-success" role="status" hidden></p>
+
+      <section id="view-section" class="card view-card" hidden>
+        <div class="view-head">
+          <div>
+            <p class="card-kicker">Support View</p>
+            <h2 id="view-title">Waiting for the user</h2>
+          </div>
+          <span id="view-status" class="badge badge-warn">pending</span>
+        </div>
+        <p id="view-ticket" class="muted"></p>
+        <video id="admin-video" class="preview" autoplay playsinline muted hidden></video>
+        <div class="button-row">
+          <button id="end-view" class="button button-secondary" type="button">End view</button>
+        </div>
+        <p id="view-error" class="form-error" role="alert" hidden></p>
+        <div id="admin-chat" class="chat" hidden>
+          <div id="admin-chat-log" class="chat-log" aria-live="polite"></div>
+          <form id="admin-chat-form" class="chat-form">
+            <input id="admin-chat-input" type="text" maxlength="2000" placeholder="Message the user" autocomplete="off">
+            <button class="button" type="submit">Send</button>
+          </form>
+        </div>
+      </section>
+
+      <section id="ticket-chat-section" class="card chat-card" hidden>
+        <div class="view-head">
+          <div>
+            <p class="card-kicker">Ticket chat</p>
+            <h2 id="ticket-chat-title">Messages</h2>
+          </div>
+          <button id="close-ticket-chat" class="button button-secondary" type="button">Close chat</button>
+        </div>
+        <div id="ticket-chat-log" class="chat-log" aria-live="polite"></div>
+        <form id="ticket-chat-form" class="chat-form">
+          <input id="ticket-chat-input" type="text" maxlength="2000" placeholder="Message the user" autocomplete="off">
+          <button class="button" type="submit">Send</button>
+        </form>
+        <p id="ticket-chat-error" class="form-error" role="alert" hidden></p>
+      </section>
+
+      <div class="queue-head">
+        <h2>Open tickets</h2>
+        <span id="queue-count" class="badge">0</span>
+      </div>
+      <div id="queue-list" class="queue-list" aria-live="polite"></div>
+      <p id="queue-empty" class="muted" hidden>No open tickets right now.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p>Remote admin · Phase 2</p>
+      <p class="muted">Passkey only. Separate admin cookie.</p>
+    </div>
+  </footer>
+
+  <script src="/assets/admin.js" defer></script>
+</body>
+</html>

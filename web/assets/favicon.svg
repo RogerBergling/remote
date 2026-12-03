@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Remote">
+  <rect width="64" height="64" rx="14" fill="#0b1016"/>
+  <path d="M21 47V17h13.5a9.5 9.5 0 0 1 0 19H29l12 11" fill="none" stroke="#5ee0c0" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

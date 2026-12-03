@@ -1,13 +1,426 @@
-# remote
+# Remote
 
-Remote support for humans and machines
+**Remote support for humans and machines, without giving the internet a path
+into the broker.**
 
-## Getting started
+**Status:** Phase 2 · 2026-12-03 · passkey admin, tickets, queue, audit,
+view-only WebRTC, ticket chat, TURN, and a public demo mode are implemented.
+The Linux agent is next.
 
-Describe how to install, configure, and run this project here.
+Remote is a self-hosted support portal at `https://remote.bergling.net`. A user
+opens the site, creates a support ticket, and waits. The single administrator
+sees the queue, claims a ticket, and starts a session only after the user
+consents.
 
-## Repository notes
+There are two lanes:
 
-- The default branch is `main`.
-- Local secrets belong in `.env`; only `.env.example` should be committed.
-- Run `git-create` in this directory to verify the repository before pushing.
+| Lane | User software | What the admin gets |
+| --- | --- | --- |
+| **Support View** | None. A normal browser. | View-only screen share, chat. |
+| **Support Control** | A custom Linux agent. | SSH/VNC access now; native capture/input later. |
+
+The same agent connects the administrator's own machines outbound to the
+broker. No machine accepts an inbound connection from the internet, and the
+broker itself is never a remote-control target.
+
+---
+
+## Decisions
+
+| # | Decision |
+| --- | --- |
+| 1 | No-install users are **view-only**. Full control requires the agent. |
+| 2 | One origin: `https://remote.bergling.net`. The public portal is at `/`; the admin plane is at `/admin` on the same origin. HAProxy routes `/admin` to the admin listener and can add source-IP ACLs. One passkey (RP ID `remote.bergling.net`) works inside and outside. |
+| 3 | The agent is custom from day one, for Linux, and does not require an installer: one static binary, optional systemd user unit. |
+| 4 | One administrator. Multiple passkeys, no RBAC. |
+
+The hard boundary is deliberate: a normal browser cannot inject keyboard and
+mouse events into the operating system. TeamViewer's “no install” QuickSupport
+is still a downloaded executable. Remote does not pretend otherwise.
+
+---
+
+## Architecture at a glance
+
+```text
+Internet, inbound 443/tcp only
+│
+├── remote.bergling.net       one origin
+│   ├── /                     public app: tickets, waiting room, screen share
+│   └── /admin                admin app: passkeys, queue, control
+├── agent.bergling.net        outbound mTLS/WSS from agents
+└── turn.bergling.net         TURN/TLS 443 for WebRTC relay
+
+Edge (HAProxy or Caddy)
+  TLS, HSTS, SNI, rate limits
+  plain HTTP only to the private Docker network
+
+Private network
+  public-app · admin-app · signaling · agent-gateway · SQLite · coturn
+```
+
+Read [docs/architecture.md](docs/architecture.md) for the full design,
+[docs/threat-model.md](docs/threat-model.md) for the security analysis, and
+[docs/deployment.md](docs/deployment.md) for production, TURN, demo, and GHCR
+operations.
+
+The hostnames are examples; the invariant is that the admin plane is a
+**separate listener and cookie path** (`/admin`) with HAProxy ACLs and app-level
+passkey authorization. Because it shares the origin with the public portal, the
+origin-isolation benefit of a separate hostname is not present. The admin
+cookie is `Path=/admin`, the admin listener has no ticket-creation route, and
+every admin request is authenticated and CSRF-checked. A separate `admin.`
+hostname remains an option but is not required.
+
+---
+
+## Phase 1 implemented
+
+- Public ticket creation, status polling, and cancellation.
+- Single-admin bootstrap with a one-time URL.
+- WebAuthn passkey registration and username + passkey login.
+- Passkey step-up and adding a second passkey.
+- Admin queue with claim and close actions.
+- SQLite persistence with WAL, audit events, and ticket events.
+- Separate public and admin listeners, `Path=/admin` cookies, CSRF checks,
+  Origin checks, rate limits, strict security headers.
+- HAProxy example for one origin with `/admin` path routing.
+
+WebRTC screen sharing, chat, and TURN credential issuance are now implemented
+too; see [Phase 2 implemented](#phase-2-implemented). The Linux agent and full
+control are not.
+
+---
+
+## Phase 2 implemented
+
+- Admin starts a view for a claimed ticket; a fresh passkey assertion is
+  required first.
+- User sees an explicit consent prompt and shares a screen, window, or tab with
+  the browser's own picker.
+- WebRTC video is view-only; no keyboard or mouse channel exists.
+- WebSocket signaling relays SDP, ICE, chat, consent, and end events.
+- Chat works in both directions while the session is active.
+- Ticket chat is persistent: the user and admin can message before, during, or
+  without a screen view.
+- Demo mode adds a public showcase banner and a configurable support name.
+- TURN REST credentials are issued from `TURN_SECRET`; coturn verifies them.
+- Either side can end the view; disconnects and ticket closure end it too.
+- Session state is stored in SQLite and audited.
+
+The Linux agent, full control, and recording are not implemented yet.
+
+---
+
+## What it will do
+
+- A user creates a ticket without an account or an installed app.
+- The admin logs in with a username and a passkey, sees the queue, and claims
+  a ticket.
+- The user explicitly consents to share a screen, window, or tab. The admin
+  gets a view-only WebRTC stream and chat.
+- Full control uses the Linux agent: outbound-only, Ed25519 device identity,
+  signed updates, explicit capabilities, visible consent.
+- The admin's own Linux machines enroll once and appear in the device list. No
+  port forwarding, no inbound firewall rules.
+- Every auth event, ticket transition, session start/end, and agent enrollment
+  is audited.
+- The broker never appears as a target, and users have no route to the admin
+  plane.
+
+## What it will not do
+
+- It will not give full desktop control with nothing installed on the user's
+  machine.
+- It will not expose SSH, RDP, VNC, or a database directly to the internet.
+- It will not proxy arbitrary host/port pairs.
+- It will not install an agent on the broker host.
+- It will not use a password, email reset, or SMS recovery for the admin.
+- It does not yet provide recovery codes or an automated break-glass path.
+  Enroll two passkeys on different authenticators.
+- It does not record sessions.
+- It will not support Windows/macOS agents in v1.
+- It will not support mobile-browser screen capture in v1.
+
+---
+
+## Container image
+
+Published from `main` to GHCR for `linux/amd64` and `linux/arm64`:
+
+```text
+ghcr.io/rogerbergling/remote:latest
+ghcr.io/rogerbergling/remote:main
+ghcr.io/rogerbergling/remote:sha-<commit>
+ghcr.io/rogerbergling/remote:v<tag>
+```
+
+The workflow is [.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml).
+It publishes SBOM and provenance attestations. If the package is private,
+authenticate with a token that has `read:packages`, or make the package public
+under **Packages → remote → Package settings**.
+
+See [docs/deployment.md](docs/deployment.md) for the production Compose file,
+updates, backups, TURN, and the demo instance.
+
+---
+
+## Run it
+
+The app builds and starts three listeners:
+
+| Listener | Default | Purpose |
+| --- | --- | --- |
+| Public | `http://localhost:8080` | Ticket creation and status |
+| Admin | `http://localhost:8081/admin` | Passkey login, bootstrap, queue |
+| Health | `http://localhost:8082/healthz` | Private health check |
+
+```bash
+cp .env.example .env
+make run
+```
+
+Open `http://localhost:8080` and `http://localhost:8081/admin`. The public
+portal creates real tickets. The admin page requires a passkey.
+
+### First run
+
+On start, if no administrator exists, the server logs a one-time bootstrap URL:
+
+```text
+bootstrap required: open this single-use URL, then enroll a passkey
+  url=http://localhost:8081/admin/bootstrap?token=...
+```
+
+Open it, choose a username and display name, and enroll the first passkey. The
+token is single-use and expires after 24 hours. After that, sign in at
+`/admin` with username + passkey. Add a second passkey from the dashboard while
+you still have access; use a different authenticator or device, and expect a
+fresh step-up assertion first.
+
+The current build has no self-service recovery codes. Enroll two passkeys on
+different authenticators. If all passkeys are lost, recovery requires
+host-level database intervention; an automated break-glass flow is planned.
+
+Tickets created on the public page appear in the admin queue. Claim and close
+them from the dashboard. Audit events are written to SQLite.
+
+### Screen view flow
+
+1. The user creates a ticket.
+2. The admin signs in, claims the ticket, and clicks **View screen**.
+3. The admin verifies with a fresh passkey assertion.
+4. The user clicks **Share screen** and picks a screen, window, or tab in the
+   browser's picker.
+5. Video appears in the admin page. Chat is available both ways.
+6. Either side ends the view; closing the ticket or losing the connection also
+   ends it.
+
+The user can stop sharing at any time. The admin has no input channel.
+
+For internet use, configure TURN. Localhost works without it:
+
+```env
+STUN_URLS=stun:turn.bergling.net:3478
+TURN_URLS=turn:turn.bergling.net:3478?transport=udp,turns:turn.bergling.net:443?transport=tcp
+TURN_SECRET=<same value as coturn static-auth-secret>
+TURN_FORCE_RELAY=false
+```
+
+See [deploy/turn](deploy/turn).
+
+### Ticket chat
+
+Every ticket has a persistent chat thread. The user can send a message as soon
+as the ticket exists; the admin sees a **Chat** button in the queue. Messages are
+stored in SQLite, rate-limited, and rendered as text. This works without a
+screen view, so a demo visitor can talk to support before claiming or sharing.
+
+### Demo deployment
+
+Use a separate instance, database, and hostname for the public demo. Suggested
+`demo.bergling.net`:
+
+```env
+APP_ENV=production
+PUBLIC_ORIGIN=https://demo.bergling.net
+ADMIN_ORIGINS=https://demo.bergling.net
+WEBAUTHN_RP_IDS=demo.bergling.net
+DEMO_MODE=true
+SUPPORT_NAME=Roger
+DATABASE_PATH=/data/demo.db
+SESSION_KEY=<long random value>
+TICKET_HMAC_KEY=<different long random value>
+```
+
+The public page shows a **Demo instance** banner. Use a separate database and
+volume, do not put real secrets or fleet access in it, and clear the demo data
+periodically. Anyone can create tickets, chat, and request a view; the admin
+plane is still passkey-protected. Screen sharing is real, so the banner warns
+visitors not to share sensitive content.
+
+Checks:
+
+```bash
+make check          # gofmt, vet, tests
+go test -race ./...
+```
+
+Docker:
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+Published image:
+
+```bash
+docker pull ghcr.io/rogerbergling/remote:latest
+```
+
+Production Compose using the image:
+
+```bash
+cp .env.example .env
+docker compose -f compose.prod.yaml pull
+docker compose -f compose.prod.yaml up -d
+```
+
+The Compose files publish only loopback ports and run the container read-only,
+non-root, with all capabilities dropped. The image creates `/data` owned by the
+non-root user. If you replace the named volume with a bind mount, make the host
+directory writable by UID/GID `65532` (`chown 65532:65532 ./data`).
+
+TURN runs separately from the app container. See [deploy/turn](deploy/turn).
+
+---
+
+## Stack
+
+| Layer | Choice | Why |
+| --- | --- | --- |
+| Server | Go, standard library + small packages | Single static binary, strong crypto/concurrency |
+| Agent | Go, static Linux binary | Same language, cross-compilation, no installer |
+| Frontend | Server-rendered HTML + small ES modules | No framework or build step required |
+| Database | SQLite WAL | Single self-hosted node; simple, reliable backups |
+| Edge | HAProxy or Caddy | Existing operational experience; TLS and SNI |
+| TURN | coturn | Proven WebRTC relay; TURN/TLS on 443 |
+| Optional gateway | Apache Guacamole/guacd | RDP/VNC/SSH in the browser without a custom codec |
+| Packaging | Docker Compose + GHCR | Same deployment style as the other projects |
+
+`deploy/haproxy.cfg` is the primary edge example. It terminates TLS for the
+single origin, routes `/admin` to the admin listener, and includes an optional
+source-IP ACL for internal-only admin access.
+
+Phase 2 now includes SQLite, passkey registration/login, step-up, tickets, the
+queue, audit events, view-only WebRTC, chat, and TURN credential issuance. The
+Linux agent is the next implementation phase.
+
+---
+
+## Layout
+
+```text
+cmd/remote/                 server entrypoint (exists)
+cmd/agent/                  Linux agent CLI (exists, Phase 3 network)
+internal/auth/              WebAuthn, sessions, step-up, recovery (exists)
+internal/tickets/           ticket state machine, expiry, rate limits (exists)
+internal/view/              WebRTC signaling, consent, chat hub (exists)
+internal/agentgw/           outbound agent gateway, device registry (Phase 3)
+internal/store/             SQLite schema and migrations (exists)
+internal/config/            environment and origin validation (exists)
+internal/httpapi/           routes, middleware, CSRF, headers (exists)
+internal/version/           build metadata (exists)
+web/                        embedded pages, CSS, favicon (exists)
+deploy/                     HAProxy edge, Caddy example, cert and TURN notes
+docs/                       architecture, threat model, protocol
+compose.yaml
+compose.prod.yaml
+Dockerfile
+.env.example
+docs/                       architecture, threat model, deployment
+.github/workflows/          CI + GHCR publish (exists)
+```
+
+---
+
+## Security posture
+
+- Public and admin planes use separate listeners, separate muxes, and a
+  `Path=/admin` admin cookie. HAProxy adds a source ACL when internal-only
+  admin access is required.
+- Because the admin plane shares the public origin, an XSS in the public page
+  is a higher risk than with a separate hostname. Strict CSP, no inline
+  scripts, escaped text, and CSRF checks are mandatory; a separate admin host
+  remains the stronger option if the threat model changes.
+- Passkeys require user verification; starting a screen view requires a fresh
+  assertion, and adding a passkey does too.
+- WebRTC media is DTLS-SRTP encrypted. TURN relays ciphertext; it does not
+  decode the screen.
+- TURN credentials are short-lived HMAC credentials, not a static password.
+- Ticket chat is persisted in SQLite, rate-limited, and rendered as text, never
+  HTML.
+- The user must choose a screen in the browser picker; no capture starts
+  silently.
+- Demo mode is a separate instance with its own database; the banner warns
+  visitors that messages are visible to the operator.
+- The agent dials out; the broker accepts no inbound control connections.
+- Targets are enrolled agent IDs, not arbitrary `host:port` values.
+- TURN denies loopback, RFC1918, link-local, and metadata peers.
+- Containers run non-root, read-only, with all capabilities dropped, no Docker
+  socket, and `no-new-privileges`.
+- Strict CSP, HSTS, frame denial, no third-party scripts.
+- Audit events exist now. Kill switch, encrypted backups, and signed agent
+  updates are planned with the session and agent phases.
+
+See [docs/threat-model.md](docs/threat-model.md) for the full model and the
+acceptance tests. Report vulnerabilities privately; see
+[SECURITY.md](SECURITY.md).
+
+---
+
+## Internal access
+
+There is one origin, `https://remote.bergling.net`, so there is no internal
+passkey problem. HAProxy decides who can reach `/admin` from inside or outside;
+the app then requires a passkey and CSRF token regardless.
+
+If you use a separate internal hostname, it needs its own HTTPS certificate and
+its own WebAuthn RP ID, and therefore its own passkey registration. Plain HTTP
+on a non-localhost hostname cannot use passkeys at all.
+
+The server still enforces the secure-context rule: an insecure non-localhost
+admin origin is rejected at startup.
+
+---
+
+## Development
+
+Requires Go 1.26 or newer.
+
+```bash
+make build          # bin/remote and bin/remote-agent
+make check          # gofmt, vet, tests
+go test -race ./...
+go run ./cmd/remote
+go run ./cmd/agent version
+```
+
+The repository is expected to be verified with `git-create` before pushing, as
+noted in the original README.
+
+---
+
+## License
+
+TBD. Do not assume a license until one is added.
+
+---
+
+## Development note
+
+This project is developed with AI assistance and human review. The maintainer
+defines the requirements, threat model, edge cases, and acceptance criteria; AI
+helps write and refactor code; the maintainer tests, breaks, and verifies it.
+The software is provided as-is, without warranty.
