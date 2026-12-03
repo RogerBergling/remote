@@ -202,6 +202,9 @@ source-IP ACL.
   schema and strict size limits.
 - Relays WebRTC offers/answers/ICE candidates; never relays arbitrary URLs or
   host/port pairs.
+- In relay mode, forwards bounded JPEG frames from the ticket's user socket to
+  the admin socket joined to the same session. Frames are never stored, and
+  WebRTC signals are rejected for relay sessions.
 - Session state is stored in SQLite; in-memory hubs survive only while the
   process runs. A restart drops live sessions and agents reconnect.
 
@@ -347,18 +350,23 @@ waiting ──claim──> claimed ──consent──> active ──end──> 
 ## 8. Support View (no install)
 
 ```text
+WebRTC lane:
 User browser ──HTTPS/WSS──> public app ──signaling──> admin browser
       │                       │                          │
       │                       └── view_session (SQLite)  │
       └──────────── WebRTC media (DTLS-SRTP) ────────────┘
                     direct or via TURN/TLS 443
+
+443 relay lane:
+User browser ──WSS 443 JPEG frames──> app hub ──WSS 443──> admin browser
 ```
 
 ### 8.1 Session flow
 
 1. Admin claims a ticket and calls `POST /admin/api/tickets/{id}/view` with a
-   fresh password or passkey verification. The server creates a `view_session` in `pending`
-   state and returns the session ID and ICE servers.
+   fresh password or passkey verification and `{"mode":"webrtc"}` or
+   `{"mode":"relay"}`. The server creates a `view_session` in `pending` state
+   and returns the session ID, mode, and ICE servers.
 2. Admin opens `/admin/api/ws` and joins the session. The admin browser creates
    a `recvonly` video transceiver.
 3. The user page receives an SSE wake-up. A pending view session shows a consent
@@ -368,9 +376,11 @@ User browser ──HTTPS/WSS──> public app ──signaling──> admin brow
 5. The user calls `POST /api/tickets/view/join`, opens `/api/ws`, and joins the
    session. The server marks the session `active` and sends `peer_ready` to both
    sides.
-6. Admin creates an SDP offer; the server relays it. The user adds the screen
-   track, creates an answer, and the ICE candidates flow through the same hub.
-7. The admin receives the video track. Chat messages are relayed in both
+6. In WebRTC mode, the admin creates an SDP offer; the server relays it. The
+   user adds the screen track, creates an answer, and the ICE candidates flow
+   through the same hub. In relay mode, the user starts sending JPEG frames over
+   the same WebSocket instead; see §8.3.
+7. The admin receives the video or canvas. Chat messages are relayed in both
    directions. No input channel exists.
 8. Either side can send `end`; closing the ticket, closing the tab, or losing a
    WebSocket ends the session.
@@ -386,7 +396,23 @@ User browser ──HTTPS/WSS──> public app ──signaling──> admin brow
   with `textContent`, never HTML.
 - The hub keeps no media history. Chat is live-only in Phase 2.
 
-### 8.3 TURN
+### 8.3 Relay mode (443 only)
+
+- Selected with **Relay view** in the admin queue. The session stores
+  `mode=relay`, and both sides are told the mode when they start or join.
+- The user browser draws the selected screen into a hidden canvas at most 1280
+  pixels wide, encodes JPEG at about 8 fps, and sends each frame as a binary
+  WebSocket message on `/api/ws`. The app relays it to the admin on
+  `/admin/api/ws` without writing it to disk.
+- No TURN server and no extra inbound port are needed. Only the public HTTPS/WSS
+  443 portal is used.
+- Trade-off: the app carries the media, so bandwidth and CPU scale with each
+  session. Frames are capped at 2 MiB, and the user skips a frame when the
+  socket is backed up.
+- Relay sessions reject SDP and ICE messages. WebRTC sessions ignore binary
+  messages. Chat, consent, and end events work the same way in both modes.
+
+### 8.4 TURN
 
 - `TURN_SECRET` is shared with coturn's `static-auth-secret`.
 - The app issues a short-lived `timestamp:random` username and HMAC-SHA1
@@ -396,7 +422,7 @@ User browser ──HTTPS/WSS──> public app ──signaling──> admin brow
 - coturn denies loopback, RFC1918, link-local, and metadata peers. See
   `deploy/turn/turnserver.conf`.
 
-### 8.4 Privacy limits
+### 8.5 Privacy limits
 
 - `getDisplayMedia` requires a secure context. HTTPS or `localhost` is required;
   a plain-HTTP non-localhost origin cannot start screen sharing. Password login
@@ -406,8 +432,10 @@ User browser ──HTTPS/WSS──> public app ──signaling──> admin brow
 - Mobile-browser screen capture is not a v1 target; support is inconsistent.
 - A TURN relay sees metadata and volume, not the media content, because WebRTC
   media stays DTLS-SRTP encrypted.
+- In relay mode the app necessarily handles decoded JPEG frames. It keeps them
+  in memory only for the duration of the relay and never stores or logs them.
 
-### 8.5 Ticket chat and demo mode
+### 8.6 Ticket chat and demo mode
 
 - Ticket chat is separate from the live view chat. It is stored in
   `ticket_message` and served over REST, so it survives reconnects and works
@@ -639,7 +667,7 @@ These are non-negotiable; tests should assert them.
 | --- | --- | --- |
 | **0. Design** | Architecture, threat model, decisions | Complete |
 | **1. Foundation** | Server, config, SQLite, admin passkey, tickets, queue, audit | Implemented |
-| **2. Support View** | WebRTC, TURN, chat, consent | Implemented |
+| **2. Support View** | WebRTC, TURN, 443 relay, chat, consent | Implemented |
 | **3. Agent v1** | Enroll, outbound WSS, SSH/VNC tunnel, device list | Planned |
 | **4. Full Control** | Native capture/input or RDP/Guacamole; one-time agent | Planned |
 | **5. Hardening** | Recording, retention, alerting, load/abuse tests | Planned |

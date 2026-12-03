@@ -46,6 +46,7 @@ type session struct {
 	id      string
 	ticket  string
 	adminID string
+	mode    string
 	admin   *Client
 	user    *Client
 }
@@ -112,22 +113,35 @@ func (h *Hub) NewClient(conn *websocket.Conn, role Role, adminID, ticketID strin
 func (h *Hub) Run(c *Client) {
 	defer h.disconnect(c)
 
-	c.conn.SetReadLimit(64 << 10)
+	// Only the user sends screen frames. Keep the admin socket's read limit
+	// small so it cannot be used to buffer large binary messages.
+	limit := int64(64 << 10)
+	if c.role == RoleUser {
+		limit = 4 << 20
+	}
+	c.conn.SetReadLimit(limit)
 	for {
 		typ, data, err := c.conn.Read(context.Background())
 		if err != nil {
 			return
 		}
-		if typ != websocket.MessageText || len(data) > 16<<10 {
-			c.send(Signal{Type: "error", Message: "invalid message"})
-			continue
+		switch typ {
+		case websocket.MessageText:
+			if len(data) > 16<<10 {
+				c.send(Signal{Type: "error", Message: "invalid message"})
+				continue
+			}
+			var sig Signal
+			if err := json.Unmarshal(data, &sig); err != nil {
+				c.send(Signal{Type: "error", Message: "invalid json"})
+				continue
+			}
+			h.handle(c, &sig)
+		case websocket.MessageBinary:
+			h.handleBinary(c, data)
+		default:
+			c.send(Signal{Type: "error", Message: "invalid message type"})
 		}
-		var sig Signal
-		if err := json.Unmarshal(data, &sig); err != nil {
-			c.send(Signal{Type: "error", Message: "invalid json"})
-			continue
-		}
-		h.handle(c, &sig)
 	}
 }
 
@@ -136,18 +150,22 @@ func (h *Hub) handle(c *Client, sig *Signal) {
 	case "join":
 		h.join(c, sig.SessionID)
 	case "offer":
-		if c.role != RoleAdmin {
-			c.send(Signal{Type: "error", Message: "only the admin can offer"})
+		if c.role != RoleAdmin || h.sessionMode(c.session) != "webrtc" {
+			c.send(Signal{Type: "error", Message: "offer is not valid for this session"})
 			return
 		}
 		h.relay(c, RoleUser, sig)
 	case "answer":
-		if c.role != RoleUser {
-			c.send(Signal{Type: "error", Message: "only the user can answer"})
+		if c.role != RoleUser || h.sessionMode(c.session) != "webrtc" {
+			c.send(Signal{Type: "error", Message: "answer is not valid for this session"})
 			return
 		}
 		h.relay(c, RoleAdmin, sig)
 	case "ice":
+		if h.sessionMode(c.session) != "webrtc" {
+			c.send(Signal{Type: "error", Message: "ice is not valid for this session"})
+			return
+		}
 		h.relay(c, opposite(c.role), sig)
 	case "chat":
 		text := strings.TrimSpace(sig.Text)
@@ -190,7 +208,11 @@ func (h *Hub) join(c *Client, sessionID string) {
 	h.mu.Lock()
 	s := h.sessions[sessionID]
 	if s == nil {
-		s = &session{id: sessionID, ticket: vs.TicketID, adminID: vs.AdminID}
+		mode := vs.Mode
+		if mode == "" {
+			mode = "webrtc"
+		}
+		s = &session{id: sessionID, ticket: vs.TicketID, adminID: vs.AdminID, mode: mode}
 		h.sessions[sessionID] = s
 	}
 	if c.role == RoleAdmin {
@@ -231,6 +253,35 @@ func (h *Hub) join(c *Client, sessionID string) {
 		admin.send(Signal{Type: "peer_ready", SessionID: sessionID})
 		user.send(Signal{Type: "peer_ready", SessionID: sessionID})
 	}
+}
+
+func (h *Hub) sessionMode(sessionID string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s := h.sessions[sessionID]
+	if s == nil {
+		return ""
+	}
+	return s.mode
+}
+
+// handleBinary relays a screen frame from the user to the admin. It only works
+// for relay-mode sessions and never stores the frame.
+func (h *Hub) handleBinary(c *Client, data []byte) {
+	if c.role != RoleUser || len(data) == 0 || len(data) > 2<<20 {
+		return
+	}
+	h.mu.Lock()
+	s := h.sessions[c.session]
+	var target *Client
+	if s != nil && s.mode == "relay" {
+		target = s.admin
+	}
+	h.mu.Unlock()
+	if target == nil {
+		return
+	}
+	target.sendBinary(data)
 }
 
 func (h *Hub) relay(c *Client, to Role, sig *Signal) {
@@ -351,6 +402,14 @@ func (c *Client) send(sig Signal) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = c.conn.Write(ctx, websocket.MessageText, data)
+}
+
+func (c *Client) sendBinary(data []byte) {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = c.conn.Write(ctx, websocket.MessageBinary, data)
 }
 
 func (c *Client) close() {

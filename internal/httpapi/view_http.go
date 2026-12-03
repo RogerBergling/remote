@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 type viewSessionView struct {
 	ID        string  `json:"id"`
 	Status    string  `json:"status"`
+	Mode      string  `json:"mode,omitempty"`
 	StartedAt *string `json:"started_at,omitempty"`
 }
 
@@ -22,7 +25,7 @@ func toViewSessionView(v *store.ViewSession) *viewSessionView {
 	if v == nil {
 		return nil
 	}
-	out := &viewSessionView{ID: v.ID, Status: v.Status}
+	out := &viewSessionView{ID: v.ID, Status: v.Status, Mode: v.Mode}
 	if v.StartedAt != nil {
 		value := v.StartedAt.Format(time.RFC3339)
 		out.StartedAt = &value
@@ -32,7 +35,24 @@ func toViewSessionView(v *store.ViewSession) *viewSessionView {
 
 func (s *Server) handleViewStart(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
 	if !sess.StepUpFresh() {
-		writeError(w, http.StatusForbidden, "step_up_required", "Verify with a passkey before starting a screen view.")
+		writeError(w, http.StatusForbidden, "step_up_required", "Verify with your password or passkey before starting a screen view.")
+		return
+	}
+	var req struct {
+		Mode string `json:"mode"`
+	}
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, "invalid_json", "Expected a JSON body.")
+			return
+		}
+	}
+	mode := req.Mode
+	if mode == "" {
+		mode = "webrtc"
+	}
+	if mode != "webrtc" && mode != "relay" {
+		writeError(w, http.StatusBadRequest, "invalid_mode", "View mode must be webrtc or relay.")
 		return
 	}
 	ticketID := r.PathValue("id")
@@ -67,6 +87,7 @@ func (s *Server) handleViewStart(w http.ResponseWriter, r *http.Request, sess *a
 			TicketID:  ticketID,
 			AdminID:   sess.Data.UserID,
 			Status:    "pending",
+			Mode:      mode,
 			CreatedAt: time.Now().UTC(),
 		}
 		if err := s.store.CreateViewSession(vs); err != nil {
@@ -91,6 +112,7 @@ func (s *Server) handleViewStart(w http.ResponseWriter, r *http.Request, sess *a
 	s.publishTicket(ticketID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"session_id":  vs.ID,
+		"mode":        vs.Mode,
 		"ice_servers": ice.Servers,
 		"force_relay": ice.ForceRelay,
 	})
@@ -126,6 +148,7 @@ func (s *Server) handleViewJoin(w http.ResponseWriter, r *http.Request) {
 	s.publishTicket(ticket.ID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"session_id":  vs.ID,
+		"mode":        vs.Mode,
 		"ice_servers": ice.Servers,
 		"force_relay": ice.ForceRelay,
 	})

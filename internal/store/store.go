@@ -90,6 +90,7 @@ type ViewSession struct {
 	TicketID  string
 	AdminID   string
 	Status    string // pending, active, ended
+	Mode      string // webrtc or relay
 	CreatedAt time.Time
 	StartedAt *time.Time
 	EndedAt   *time.Time
@@ -198,6 +199,7 @@ CREATE TABLE IF NOT EXISTS view_session (
     ticket_id TEXT NOT NULL REFERENCES ticket(id) ON DELETE CASCADE,
     admin_id TEXT NOT NULL,
     status TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'webrtc',
     created_at INTEGER NOT NULL,
     started_at INTEGER,
     ended_at INTEGER,
@@ -261,6 +263,10 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
 	if err := ensureColumn(db, "admin_user", "password_hash", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureColumn(db, "view_session", "mode", "TEXT NOT NULL DEFAULT 'webrtc'"); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -795,10 +801,14 @@ func (s *Store) DeleteTicket(id string) (bool, error) {
 // CreateViewSession inserts a pending view session. The partial unique index
 // prevents two live sessions for one ticket.
 func (s *Store) CreateViewSession(v ViewSession) error {
+	mode := v.Mode
+	if mode == "" {
+		mode = "webrtc"
+	}
 	_, err := s.db.Exec(
-		`INSERT INTO view_session(id, ticket_id, admin_id, status, created_at)
-		 VALUES(?,?,?,?,?)`,
-		v.ID, v.TicketID, v.AdminID, v.Status, v.CreatedAt.Unix(),
+		`INSERT INTO view_session(id, ticket_id, admin_id, status, mode, created_at)
+		 VALUES(?,?,?,?,?,?)`,
+		v.ID, v.TicketID, v.AdminID, v.Status, mode, v.CreatedAt.Unix(),
 	)
 	return err
 }
@@ -806,7 +816,7 @@ func (s *Store) CreateViewSession(v ViewSession) error {
 // ViewSessionByID loads a view session.
 func (s *Store) ViewSessionByID(id string) (ViewSession, error) {
 	return scanViewSession(s.db.QueryRow(
-		`SELECT id, ticket_id, admin_id, status, created_at, started_at,
+		`SELECT id, ticket_id, admin_id, status, mode, created_at, started_at,
 		 ended_at, consent_at, COALESCE(ended_by,'')
 		 FROM view_session WHERE id = ?`, id))
 }
@@ -814,7 +824,7 @@ func (s *Store) ViewSessionByID(id string) (ViewSession, error) {
 // ActiveViewSessionByTicket returns the pending or active session for a ticket.
 func (s *Store) ActiveViewSessionByTicket(ticketID string) (ViewSession, error) {
 	return scanViewSession(s.db.QueryRow(
-		`SELECT id, ticket_id, admin_id, status, created_at, started_at,
+		`SELECT id, ticket_id, admin_id, status, mode, created_at, started_at,
 		 ended_at, consent_at, COALESCE(ended_by,'')
 		 FROM view_session
 		 WHERE ticket_id = ? AND status IN ('pending','active')
@@ -825,13 +835,16 @@ func scanViewSession(row interface{ Scan(dest ...any) error }) (ViewSession, err
 	var v ViewSession
 	var created int64
 	var started, ended, consent sql.NullInt64
-	err := row.Scan(&v.ID, &v.TicketID, &v.AdminID, &v.Status, &created,
+	err := row.Scan(&v.ID, &v.TicketID, &v.AdminID, &v.Status, &v.Mode, &created,
 		&started, &ended, &consent, &v.EndedBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return v, ErrNotFound
 	}
 	if err != nil {
 		return v, err
+	}
+	if v.Mode == "" {
+		v.Mode = "webrtc"
 	}
 	v.CreatedAt = time.Unix(created, 0).UTC()
 	if started.Valid {

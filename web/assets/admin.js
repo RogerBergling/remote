@@ -25,6 +25,7 @@
   const viewStatus = el("view-status");
   const viewTicket = el("view-ticket");
   const adminVideo = el("admin-video");
+  const adminCanvas = el("admin-canvas");
   const endViewButton = el("end-view");
   const viewError = el("view-error");
   const adminChat = el("admin-chat");
@@ -451,6 +452,7 @@
     pendingCandidates = [];
     adminVideo.srcObject = null;
     show(adminVideo, false);
+    show(adminCanvas, false);
     show(adminChat, false);
     endViewButton.hidden = true;
     if (title) {
@@ -499,8 +501,37 @@
     viewState.pc = pc;
   }
 
+  async function drawRelayFrame(buffer) {
+    const state = viewState;
+    if (!state || state.mode !== "relay" || state.relayBusy) return;
+    state.relayBusy = true;
+    try {
+      const blob = new Blob([buffer], { type: "image/jpeg" });
+      const bitmap = await createImageBitmap(blob);
+      if (viewState !== state) {
+        bitmap.close();
+        return;
+      }
+      if (adminCanvas.width !== bitmap.width || adminCanvas.height !== bitmap.height) {
+        adminCanvas.width = bitmap.width;
+        adminCanvas.height = bitmap.height;
+      }
+      const context = adminCanvas.getContext("2d");
+      context.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      show(adminCanvas, true);
+      show(adminVideo, false);
+      setViewStatus("connected", false);
+    } catch {
+      // Drop a corrupt frame; the next one will arrive shortly.
+    } finally {
+      state.relayBusy = false;
+    }
+  }
+
   function openAdminWS(sessionId) {
     const ws = new WebSocket(wsURL("/admin/api/ws"));
+    ws.binaryType = "arraybuffer";
     viewState.ws = ws;
 
     ws.addEventListener("open", () => {
@@ -508,6 +539,10 @@
     });
 
     ws.addEventListener("message", async (event) => {
+      if (viewState && viewState.mode === "relay" && event.data instanceof ArrayBuffer) {
+        await drawRelayFrame(event.data);
+        return;
+      }
       let message;
       try {
         message = JSON.parse(event.data);
@@ -517,6 +552,13 @@
       if (!viewState) return;
 
       if (message.type === "peer_ready") {
+        if (viewState.mode === "relay") {
+          setViewStatus("connected", false);
+          viewTitle.textContent = "User connected";
+          viewTicket.textContent = `Ticket ${viewState.ticket.reference} · ${viewState.ticket.display_name}`;
+          show(adminChat, true);
+          return;
+        }
         if (viewState.hasOffer) return;
         try {
           const offer = await viewState.pc.createOffer();
@@ -669,7 +711,7 @@
     adminBadge.textContent = "Verified";
   }
 
-  async function startView(ticket) {
+  async function startView(ticket, mode = "webrtc") {
     if (viewState) {
       setError(dashboardError, "End the current screen view before starting another.");
       return;
@@ -677,16 +719,17 @@
     setError(viewError, "");
     setError(dashboardError, "");
     show(viewSection, true);
-    viewTitle.textContent = `Starting view for ${ticket.reference}`;
+    viewTitle.textContent = `Starting ${mode === "relay" ? "relay " : ""}view for ${ticket.reference}`;
     viewTicket.textContent = `Ticket ${ticket.reference} · ${ticket.display_name}`;
     setViewStatus("starting", true);
     endViewButton.hidden = false;
     show(adminVideo, false);
+    show(adminCanvas, false);
     show(adminChat, false);
 
     const attempt = async () => api(`/admin/api/tickets/${encodeURIComponent(ticket.id)}/view`, {
       method: "POST",
-      body: "{}",
+      body: JSON.stringify({ mode }),
     });
 
     try {
@@ -696,8 +739,8 @@
       } catch (error) {
         if (error.status === 403 && error.data && error.data.error === "step_up_required") {
           setViewStatus("verifying", true);
-          viewTitle.textContent = "Verify with your passkey";
-          viewTicket.textContent = "A fresh passkey assertion is required before starting a screen view.";
+          viewTitle.textContent = "Verify your admin login";
+          viewTicket.textContent = "A fresh password or passkey step-up is required before starting a screen view.";
           await performStepUp();
           join = await attempt();
         } else {
@@ -705,18 +748,23 @@
         }
       }
 
+      const selectedMode = join.mode || mode;
       viewState = {
         sessionId: join.session_id,
         ticket,
+        mode: selectedMode,
         pc: null,
         ws: null,
         hasOffer: false,
+        relayBusy: false,
       };
-      setupAdminPeer(join, ticket);
+      if (selectedMode === "webrtc") {
+        setupAdminPeer(join, ticket);
+      }
       openAdminWS(join.session_id);
       setViewStatus("waiting", true);
-      viewTitle.textContent = "Waiting for the user";
-      viewTicket.textContent = `Ticket ${ticket.reference} · ${ticket.display_name}`;
+      viewTitle.textContent = selectedMode === "relay" ? "Waiting for the user (relay)" : "Waiting for the user";
+      viewTicket.textContent = `Ticket ${ticket.reference} · ${ticket.display_name}${selectedMode === "relay" ? " · 443 relay" : ""}`;
     } catch (error) {
       cleanupView("Could not start the view", error.message);
       setError(viewError, error.message);
@@ -801,8 +849,16 @@
         viewButton.type = "button";
         viewButton.className = "button";
         viewButton.textContent = ticket.view_session ? "Open view" : "View screen";
-        viewButton.addEventListener("click", () => startView(ticket));
+        viewButton.addEventListener("click", () => startView(ticket, "webrtc"));
         actions.append(viewButton);
+
+        const relayButton = document.createElement("button");
+        relayButton.type = "button";
+        relayButton.className = "button button-secondary";
+        relayButton.textContent = "Relay view";
+        relayButton.title = "View through the app over 443; no TURN required";
+        relayButton.addEventListener("click", () => startView(ticket, "relay"));
+        actions.append(relayButton);
 
         const close = document.createElement("button");
         close.type = "button";

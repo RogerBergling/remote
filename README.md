@@ -6,8 +6,9 @@
 into the broker.**
 
 **Status:** Phase 2 · 2026-12-03 · password admin login with optional passkeys,
-tickets, queue, audit, view-only WebRTC, ticket chat, live ticket/queue/chat
-updates, TURN, public demo mode, new-ticket SMTP email, and Linux/Windows agent
+tickets, queue, audit, view-only WebRTC, a 443-only screen relay, ticket chat,
+live ticket/queue/chat updates, TURN, public demo mode, new-ticket SMTP email,
+and Linux/Windows agent
 preview downloads are implemented. The full-control agent is next.
 
 Remote is a self-hosted support portal at `https://remote.bergling.net`. A user
@@ -120,6 +121,10 @@ agent's enrollment/tunnel path are not.
 - User sees an explicit consent prompt and shares a screen, window, or tab with
   the browser's own picker.
 - WebRTC video is view-only; no keyboard or mouse channel exists.
+- **Relay view** is a fallback for restrictive networks. It sends JPEG screen
+  frames from the user browser to the app over the existing HTTPS/WSS 443
+  connection and on to the admin. It needs no TURN server and no extra inbound
+  ports; it costs more server bandwidth and latency than WebRTC.
 - WebSocket signaling relays SDP, ICE, chat, consent, and end events.
 - Chat works in both directions while the session is active.
 - Ticket chat is persistent: the user and admin can message before, during, or
@@ -314,7 +319,8 @@ would point at the container itself, not your host relay.
 ### Screen view flow
 
 1. The user creates a ticket.
-2. The admin signs in, claims the ticket, and clicks **View screen**.
+2. The admin signs in, claims the ticket, and clicks **View screen** (WebRTC) or
+   **Relay view** (443-only relay).
 3. The admin confirms with a fresh password or passkey step-up.
 4. The user clicks **Share screen** and picks a screen, window, or tab in the
    browser's picker.
@@ -322,13 +328,18 @@ would point at the container itself, not your host relay.
 6. Either side ends the view; closing the ticket or losing the connection also
    ends it.
 
-The user can stop sharing at any time. The admin has no input channel.
+The user can stop sharing at any time. The admin has no input channel. Use
+**Relay view** when the user's network blocks UDP or when no TURN server is
+available. Relay mode sends about 3–8 Mbps at 6–8 frames per second with a
+1280-pixel-wide JPEG, so it is a fallback, not the quality lane.
 
 Both pages must be loaded over HTTPS or `localhost`. On plain HTTP, the browser
 blocks `getDisplayMedia` and screen sharing cannot start, even though password
 login and chat work.
 
-For internet use, configure TURN. Localhost works without it:
+For the best quality over the internet, configure TURN. If you cannot expose a
+TURN server, use **Relay view**; it works over the public 443 portal alone.
+Localhost works without either:
 
 ```env
 STUN_URLS=stun:turn.bergling.net:3478
@@ -479,6 +490,10 @@ docs/                       architecture, threat model, deployment, agent
   fresh password or passkey step-up.
 - WebRTC media is DTLS-SRTP encrypted. TURN relays ciphertext; it does not
   decode the screen.
+- Relay view is TLS in transit on both legs, but the app decodes each JPEG frame
+  to relay it. The frame is forwarded only to the admin joined to that session,
+  is capped at 2 MiB, and is never written to disk. Prefer WebRTC when TURN is
+  available.
 - Ticket and chat text is rendered with `textContent`; CI rejects unsafe DOM
   sinks such as `innerHTML` and `eval`.
 - TURN credentials are short-lived HMAC credentials, not a static password.

@@ -354,6 +354,10 @@ session is replayed.
 - One live session per ticket is enforced by a partial unique index.
 - Only SDP, ICE, chat, state, and end messages are relayed. There is no generic
   proxy or arbitrary host/port field.
+- Binary screen frames are accepted only from the ticket's user socket and only
+  in `relay` mode; the hub forwards them to the admin joined to the same
+  session. Relay sessions reject SDP/ICE, and WebRTC sessions ignore binary
+  frames. Frames are capped, never stored, and never logged.
 - Message size, chat length, and read limits are bounded.
 - Ending a ticket, closing a WebSocket, or a disconnect ends the session.
 - TURN credentials are short-lived and HMAC-derived; the static secret never
@@ -468,6 +472,8 @@ These should become automated tests or checklist items.
 - [ ] WebSocket origin mismatch is rejected.
 - [ ] View ends on ticket close, either side's end event, or disconnect.
 - [ ] One ticket cannot have two live view sessions.
+- [ ] Relay frames from a user are delivered only to that session's admin.
+- [ ] Relay sessions reject SDP/ICE; WebRTC sessions ignore binary frames.
 - [ ] Chat is plain text, length-limited, and escaped by the client.
 - [ ] TURN credentials expire; the static secret is never sent to the browser.
 

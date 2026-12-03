@@ -21,6 +21,7 @@
   const shareButton = el("share-screen");
   const stopButton = el("stop-share");
   const selfPreview = el("self-preview");
+  const relayCanvas = el("relay-canvas");
   const userChat = el("user-chat");
   const userChatLog = el("user-chat-log");
   const userChatForm = el("user-chat-form");
@@ -41,6 +42,9 @@
   let currentView = null;
   let sharing = false;
   let pendingCandidates = [];
+  let relayTimer = null;
+  let relayBusy = false;
+  let relayToken = 0;
   let chatAfter = 0;
   let chatTimer = null;
   let currentTicketRef = "";
@@ -260,13 +264,16 @@
       return;
     }
 
+    const relay = view.mode === "relay";
     currentView = view;
     show(viewSection, true);
     setError(viewError, "");
 
     if (sharing) {
-      viewTitle.textContent = "Sharing your screen";
-      viewDetail.textContent = "The admin can see the screen, window, or tab you selected. You can stop at any time.";
+      viewTitle.textContent = relay ? "Sharing your screen (relay)" : "Sharing your screen";
+      viewDetail.textContent = relay
+        ? "Your screen is sent through this support site over HTTPS. The admin can see the selected screen. You can stop at any time."
+        : "The admin can see the screen, window, or tab you selected. You can stop at any time.";
       show(shareButton, false);
       show(stopButton, true);
       return;
@@ -387,6 +394,60 @@
     };
   }
 
+  function startRelayPump() {
+    stopRelayPump();
+    const token = relayToken;
+
+    const tick = () => {
+      if (token !== relayToken || !sharing || !ws || ws.readyState !== WebSocket.OPEN) return;
+      if (relayBusy || ws.bufferedAmount > 4 << 20) return;
+      const width = selfPreview.videoWidth;
+      const height = selfPreview.videoHeight;
+      if (!width || !height) return;
+
+      const maxWidth = 1280;
+      const scale = Math.min(1, maxWidth / width);
+      const frameWidth = Math.max(1, Math.round(width * scale));
+      const frameHeight = Math.max(1, Math.round(height * scale));
+      if (relayCanvas.width !== frameWidth || relayCanvas.height !== frameHeight) {
+        relayCanvas.width = frameWidth;
+        relayCanvas.height = frameHeight;
+      }
+
+      const context = relayCanvas.getContext("2d");
+      try {
+        context.drawImage(selfPreview, 0, 0, frameWidth, frameHeight);
+      } catch {
+        return;
+      }
+
+      relayBusy = true;
+      relayCanvas.toBlob((blob) => {
+        relayBusy = false;
+        if (!blob || token !== relayToken || !sharing || !ws || ws.readyState !== WebSocket.OPEN) {
+          return;
+        }
+        blob.arrayBuffer().then((buffer) => {
+          if (buffer.byteLength > 2 << 20) return;
+          if (token === relayToken && sharing && ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(buffer);
+          }
+        }).catch(() => {});
+      }, "image/jpeg", 0.7);
+    };
+
+    relayTimer = setInterval(tick, 125);
+  }
+
+  function stopRelayPump() {
+    relayToken += 1;
+    if (relayTimer) {
+      clearInterval(relayTimer);
+      relayTimer = null;
+    }
+    relayBusy = false;
+  }
+
   function openWS(sessionId) {
     ws = new WebSocket(wsURL("/api/ws"));
 
@@ -484,17 +545,31 @@
         throw new Error("No active screen view.");
       }
 
-      currentView = { id: join.session_id, status: "active" };
-      setupPeer(join);
+      const mode = join.mode === "relay" ? "relay" : "webrtc";
+      currentView = { id: join.session_id, status: "active", mode };
+      if (mode === "relay") {
+        if (typeof relayCanvas.toBlob !== "function") {
+          throw new Error("This browser cannot encode screen frames for the relay.");
+        }
+      } else {
+        setupPeer(join);
+      }
       openWS(join.session_id);
 
       selfPreview.srcObject = localStream;
       show(selfPreview, true);
+      selfPreview.play().catch(() => {});
       show(shareButton, false);
       show(stopButton, true);
       sharing = true;
-      viewTitle.textContent = "Sharing your screen";
-      viewDetail.textContent = "The admin can see the screen, window, or tab you selected. You can stop at any time.";
+      if (mode === "relay") {
+        startRelayPump();
+        viewTitle.textContent = "Sharing your screen (relay)";
+        viewDetail.textContent = "Your screen is sent through this support site over HTTPS. The admin can see the selected screen. You can stop at any time.";
+      } else {
+        viewTitle.textContent = "Sharing your screen";
+        viewDetail.textContent = "The admin can see the screen, window, or tab you selected. You can stop at any time.";
+      }
 
       const videoTrack = localStream.getVideoTracks()[0];
       videoTrack.addEventListener("ended", () => stopSharing(true));
@@ -515,6 +590,7 @@
     if (sendEnd) {
       sendWS({ type: "end", reason: "user_stopped" });
     }
+    stopRelayPump();
     if (localStream) {
       for (const track of localStream.getTracks()) track.stop();
       localStream = null;

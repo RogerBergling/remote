@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,12 +15,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/go-webauthn/webauthn/webauthn"
 
 	"github.com/RogerBergling/remote/internal/auth"
 	"github.com/RogerBergling/remote/internal/config"
 	"github.com/RogerBergling/remote/internal/store"
 	"github.com/RogerBergling/remote/internal/tickets"
+	"github.com/RogerBergling/remote/internal/view"
 )
 
 func testConfig() *config.Config {
@@ -367,6 +371,194 @@ func TestViewSessionStartRequiresStepUp(t *testing.T) {
 	s.PublicHandler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("user view join: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRelayViewSessionEndpoints(t *testing.T) {
+	s := newTestServer(t)
+	now := time.Now().UTC()
+
+	userID := bytes.Repeat([]byte{7}, 32)
+	admin := store.Admin{
+		ID:           hex.EncodeToString(userID),
+		Username:     "roger",
+		DisplayName:  "Roger",
+		PasswordHash: "test-hash",
+		CreatedAt:    now,
+	}
+	if err := s.store.CreateAdminWithPassword(admin); err != nil {
+		t.Fatalf("create admin: %v", err)
+	}
+	sess, err := s.auth.NewSession(&auth.User{ID: userID, Username: "roger", DisplayName: "Roger"}, "ip", "ua")
+	if err != nil {
+		t.Fatalf("new session: %v", err)
+	}
+	ticket, secret, err := s.tickets.Create("Alice", "Screen looks wrong", "ip")
+	if err != nil {
+		t.Fatalf("create ticket: %v", err)
+	}
+	if err := s.tickets.Claim(ticket.ID, admin.ID); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if err := s.store.SetStepUp(sess.Data.IDHash, now); err != nil {
+		t.Fatalf("set step-up: %v", err)
+	}
+
+	viewURL := "http://localhost:8081/admin/api/tickets/" + ticket.ID + "/view"
+	startView := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, viewURL, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-CSRF-Token", sess.CSRFToken)
+		req.AddCookie(&http.Cookie{Name: "remote_admin", Value: sess.RawToken})
+		rec := httptest.NewRecorder()
+		s.AdminHandler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := startView(`{"mode":"bogus"}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid_mode") {
+		t.Fatalf("invalid mode: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = startView(`{"mode":"relay"}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"mode":"relay"`) {
+		t.Fatalf("relay view start: %d %s", rec.Code, rec.Body.String())
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "http://localhost:8080/api/tickets/view/join", strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: "remote_ticket", Value: secret})
+	rec = httptest.NewRecorder()
+	s.PublicHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"mode":"relay"`) {
+		t.Fatalf("relay view join: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRelayModeWebSocket(t *testing.T) {
+	s := newTestServer(t)
+	now := time.Now().UTC()
+
+	userID := bytes.Repeat([]byte{8}, 32)
+	admin := store.Admin{
+		ID:           hex.EncodeToString(userID),
+		Username:     "roger",
+		DisplayName:  "Roger",
+		PasswordHash: "test-hash",
+		CreatedAt:    now,
+	}
+	if err := s.store.CreateAdminWithPassword(admin); err != nil {
+		t.Fatalf("create admin: %v", err)
+	}
+	sess, err := s.auth.NewSession(&auth.User{ID: userID, Username: "roger", DisplayName: "Roger"}, "ip", "ua")
+	if err != nil {
+		t.Fatalf("new session: %v", err)
+	}
+	ticket, secret, err := s.tickets.Create("Alice", "Screen looks wrong", "ip")
+	if err != nil {
+		t.Fatalf("create ticket: %v", err)
+	}
+	if err := s.tickets.Claim(ticket.ID, admin.ID); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	vs := store.ViewSession{
+		ID:        newRequestID(),
+		TicketID:  ticket.ID,
+		AdminID:   admin.ID,
+		Status:    "pending",
+		Mode:      "relay",
+		CreatedAt: now,
+	}
+	if err := s.store.CreateViewSession(vs); err != nil {
+		t.Fatalf("create view: %v", err)
+	}
+
+	adminSrv := httptest.NewServer(s.AdminHandler())
+	defer adminSrv.Close()
+	userSrv := httptest.NewServer(s.PublicHandler())
+	defer userSrv.Close()
+
+	dial := func(base, path, origin, cookie string) *websocket.Conn {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		conn, resp, err := websocket.Dial(ctx, strings.Replace(base, "http", "ws", 1)+path, &websocket.DialOptions{
+			HTTPHeader: http.Header{
+				"Origin": []string{origin},
+				"Cookie": []string{cookie},
+			},
+		})
+		if err != nil {
+			if resp != nil {
+				resp.Body.Close()
+			}
+			t.Fatalf("dial %s: %v", path, err)
+		}
+		t.Cleanup(func() { _ = conn.Close(websocket.StatusNormalClosure, "") })
+		return conn
+	}
+
+	adminConn := dial(adminSrv.URL, "/admin/api/ws", "http://localhost:8081", "remote_admin="+sess.RawToken)
+	userConn := dial(userSrv.URL, "/api/ws", "http://localhost:8080", "remote_ticket="+secret)
+
+	readText := func(conn *websocket.Conn, want string) view.Signal {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		typ, data, err := conn.Read(ctx)
+		if err != nil {
+			t.Fatalf("read %s: %v", want, err)
+		}
+		if typ != websocket.MessageText {
+			t.Fatalf("read %s type = %v, want text", want, typ)
+		}
+		var sig view.Signal
+		if err := json.Unmarshal(data, &sig); err != nil {
+			t.Fatalf("read %s json: %v", want, err)
+		}
+		if sig.Type != want {
+			t.Fatalf("message type = %q, want %q", sig.Type, want)
+		}
+		return sig
+	}
+
+	sendSignal := func(conn *websocket.Conn, sig view.Signal) {
+		t.Helper()
+		data, err := json.Marshal(sig)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := conn.Write(ctx, websocket.MessageText, data); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+
+	sendSignal(adminConn, view.Signal{Type: "join", SessionID: vs.ID})
+	readText(adminConn, "state")
+	sendSignal(userConn, view.Signal{Type: "join", SessionID: vs.ID})
+	readText(userConn, "state")
+	readText(adminConn, "peer_ready")
+	readText(userConn, "peer_ready")
+
+	sendSignal(adminConn, view.Signal{Type: "offer", SDP: json.RawMessage(`{}`)})
+	if sig := readText(adminConn, "error"); !strings.Contains(sig.Message, "not valid") {
+		t.Fatalf("offer in relay mode = %q", sig.Message)
+	}
+
+	frame := []byte{0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := userConn.Write(ctx, websocket.MessageBinary, frame); err != nil {
+		t.Fatalf("write frame: %v", err)
+	}
+	typ, data, err := adminConn.Read(ctx)
+	if err != nil {
+		t.Fatalf("read frame: %v", err)
+	}
+	if typ != websocket.MessageBinary || !bytes.Equal(data, frame) {
+		t.Fatalf("relayed frame = type %v, %v", typ, data)
 	}
 }
 

@@ -65,8 +65,13 @@ Internet 443/tcp
     /admin  -> 127.0.0.1:8081   admin app
   127.0.0.1:8082                private health
 
-coturn (separate IP/ports)       TURN/TLS + relay
+coturn (optional, separate IP/ports)  TURN/TLS + relay
 ```
+
+If you cannot expose coturn ports, leave `TURN_URLS` empty and use the admin's
+**Relay view** action. It carries JPEG frames over the existing 443/WSS portal,
+so no extra inbound port is needed. The app server then pays the bandwidth and
+CPU cost per session; WebRTC remains the quality lane.
 
 The app publishes only loopback ports in `compose.prod.yaml`. Do not expose
 8080/8081/8082 to the internet. The admin listener is not public just because
@@ -220,8 +225,11 @@ Screen view check:
 3. The user clicks **Share screen** and selects a window.
 4. Video and chat should work. End the view and close the ticket.
 
-If video fails on a remote network, check TURN URLs, the shared secret, and the
+If WebRTC fails on a remote network, check TURN URLs, the shared secret, and the
 relay ports. `TURN_FORCE_RELAY=true` is a useful diagnostic but costs bandwidth.
+If the user's network blocks UDP or TURN is not deployed, repeat the test with
+**Relay view**; it should work through the public 443 portal alone. Relay mode is
+slower and uses more app bandwidth, so treat it as the fallback.
 
 ---
 

@@ -338,6 +338,7 @@ func TestViewSessionLifecycle(t *testing.T) {
 		TicketID:  ticket.ID,
 		AdminID:   "admin-id",
 		Status:    "pending",
+		Mode:      "relay",
 		CreatedAt: now,
 	}
 	if err := st.CreateViewSession(vs); err != nil {
@@ -347,7 +348,7 @@ func TestViewSessionLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("active view: %v", err)
 	}
-	if active.ID != vs.ID || active.Status != "pending" {
+	if active.ID != vs.ID || active.Status != "pending" || active.Mode != "relay" {
 		t.Fatalf("active = %#v", active)
 	}
 
@@ -356,7 +357,7 @@ func TestViewSessionLifecycle(t *testing.T) {
 		t.Fatalf("start = %v, %v", started, err)
 	}
 	got, _ := st.ViewSessionByID(vs.ID)
-	if got.Status != "active" || got.StartedAt == nil || got.ConsentAt == nil {
+	if got.Status != "active" || got.StartedAt == nil || got.ConsentAt == nil || got.Mode != "relay" {
 		t.Fatalf("started session = %#v", got)
 	}
 
