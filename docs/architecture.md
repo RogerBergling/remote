@@ -550,6 +550,9 @@ These are non-negotiable; tests should assert them.
 - `PUBLIC_ORIGIN`, `ADMIN_ORIGINS`, `WEBAUTHN_RP_IDS`, `AGENT_ORIGIN`.
 - WebRTC: `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_FORCE_RELAY`.
 - Demo: `DEMO_MODE`, `SUPPORT_NAME`.
+- Test-only: `ALLOW_INSECURE_ADMIN_ORIGIN`; the server starts on a plain-HTTP
+  admin origin, but passkeys do not work in the browser. Never use it in
+  production.
 - No secret is ever rendered into HTML or logged. TURN credentials are
   short-lived and generated per view request.
 

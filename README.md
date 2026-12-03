@@ -183,6 +183,44 @@ make run
 Open `http://localhost:8080` and `http://localhost:8081/admin`. The public
 portal creates real tickets. The admin page requires a passkey.
 
+### Testing before HTTPS
+
+If the admin origin is plain HTTP on a non-localhost hostname, the server
+refuses to start. For a UI-only test you can explicitly override that:
+
+```env
+APP_ENV=development
+PUBLIC_ORIGIN=http://webbergling.internal:8022
+ADMIN_ORIGINS=http://webbergling.internal:8022
+WEBAUTHN_RP_IDS=webbergling.internal
+ALLOW_INSECURE_ADMIN_ORIGIN=true
+```
+
+The server starts, but **passkeys will not work in the browser** on that
+origin. You can test public tickets and chat, but not admin login, bootstrap, or
+screen view.
+
+For a full admin test without public HTTPS, use an SSH tunnel to localhost:
+
+```bash
+ssh -L 8022:127.0.0.1:8022 user@webbergling.internal
+```
+
+Then use:
+
+```env
+PUBLIC_ORIGIN=http://localhost:8022
+ADMIN_ORIGINS=http://localhost:8022
+WEBAUTHN_RP_IDS=localhost
+ALLOW_INSECURE_ADMIN_ORIGIN=false
+```
+
+Open `http://localhost:8022/admin`. `localhost` is a secure context, so passkeys
+work; this is a separate passkey registration for the `localhost` RP ID.
+
+A temporary HTTPS certificate is the other clean option. Do not use the
+insecure override in production.
+
 ### First run
 
 On start, if no administrator exists, the server logs a one-time bootstrap URL:

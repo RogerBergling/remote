@@ -187,7 +187,55 @@ relay ports. `TURN_FORCE_RELAY=true` is a useful diagnostic but costs bandwidth.
 
 ---
 
-## 5. Update
+## 5. Testing before HTTPS
+
+The app refuses a plain-HTTP admin origin on a non-localhost hostname because
+WebAuthn requires a secure context. There are three options:
+
+### Recommended: SSH tunnel to localhost
+
+```bash
+ssh -L 8022:127.0.0.1:8022 user@webbergling.internal
+```
+
+Set:
+
+```env
+PUBLIC_ORIGIN=http://localhost:8022
+ADMIN_ORIGINS=http://localhost:8022
+WEBAUTHN_RP_IDS=localhost
+ALLOW_INSECURE_ADMIN_ORIGIN=false
+```
+
+Open `http://localhost:8022/admin`. `localhost` is a secure context, so
+passkeys work. This is a separate RP ID (`localhost`) and a separate passkey
+registration.
+
+### Temporary HTTPS
+
+Use a self-signed certificate or a private CA trusted by the admin device. Set
+the admin origin to the HTTPS URL and matching RP ID. This is the closest test
+to production.
+
+### UI-only override
+
+For a public-page/ticket/chat test without admin login:
+
+```env
+APP_ENV=development
+PUBLIC_ORIGIN=http://webbergling.internal:8022
+ADMIN_ORIGINS=http://webbergling.internal:8022
+WEBAUTHN_RP_IDS=webbergling.internal
+ALLOW_INSECURE_ADMIN_ORIGIN=true
+```
+
+The server starts, but the browser refuses WebAuthn on that origin. Admin
+bootstrap/login, passkey step-up, and screen view will not work. Do not use this
+override in production.
+
+---
+
+## 6. Update
 
 ```bash
 docker compose -f compose.prod.yaml pull
@@ -206,7 +254,7 @@ IMAGE_TAG=sha-<previous> docker compose -f compose.prod.yaml up -d
 
 ---
 
-## 6. Backups
+## 7. Backups
 
 The database is SQLite in WAL mode under the `remote-data` volume.
 
@@ -228,7 +276,7 @@ metadata, chat, audit events, passkey public keys, and session hashes.
 
 ---
 
-## 7. Demo
+## 8. Demo
 
 Run the demo as a separate deployment:
 
@@ -245,7 +293,7 @@ real if a visitor chooses it.
 
 ---
 
-## 8. Operations checklist
+## 9. Operations checklist
 
 - [ ] 443/tcp only at the edge; 8080/8081/8082 loopback only.
 - [ ] Admin `/admin` protected by passkey and HTTPS.
@@ -253,6 +301,7 @@ real if a visitor chooses it.
 - [ ] TURN on a separate IP/ports, private peer ranges denied.
 - [ ] `SESSION_KEY` and `TICKET_HMAC_KEY` are long, random, and different.
 - [ ] `TURN_SECRET` matches coturn.
+- [ ] `ALLOW_INSECURE_ADMIN_ORIGIN` is false.
 - [ ] Two admin passkeys enrolled.
 - [ ] Database backups tested.
 - [ ] GHCR image pinned by tag/digest.

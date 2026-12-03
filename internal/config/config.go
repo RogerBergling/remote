@@ -35,29 +35,34 @@ type Config struct {
 	ForceRelay    bool
 	DemoMode      bool
 	SupportName   string
-	LogLevel      string
-	Warnings      []string
+	// AllowInsecureAdminOrigin is a test-only escape hatch. It lets the server
+	// start with a plain-HTTP admin origin; browsers still refuse WebAuthn on
+	// that origin.
+	AllowInsecureAdminOrigin bool
+	LogLevel                 string
+	Warnings                 []string
 }
 
 // Load reads configuration from the environment and validates it.
 func Load() (*Config, error) {
 	cfg := &Config{
-		Env:           env("APP_ENV", "development"),
-		PublicOrigin:  env("PUBLIC_ORIGIN", "http://localhost:8080"),
-		AdminOrigins:  splitList(env("ADMIN_ORIGINS", "http://localhost:8081")),
-		WebAuthnRPIDs: splitList(env("WEBAUTHN_RP_IDS", "localhost")),
-		RPDisplayName: env("RP_DISPLAY_NAME", "Remote"),
-		ListenPublic:  env("LISTEN_PUBLIC", "127.0.0.1:8080"),
-		ListenAdmin:   env("LISTEN_ADMIN", "127.0.0.1:8081"),
-		ListenHealth:  env("LISTEN_HEALTH", "127.0.0.1:8082"),
-		DatabasePath:  env("DATABASE_PATH", "./data/remote.db"),
-		STUNURLs:      splitList(env("STUN_URLS", "")),
-		TURNURLs:      splitList(env("TURN_URLS", "")),
-		TURNSecret:    env("TURN_SECRET", ""),
-		ForceRelay:    envBool("TURN_FORCE_RELAY", false),
-		DemoMode:      envBool("DEMO_MODE", false),
-		SupportName:   env("SUPPORT_NAME", "Support"),
-		LogLevel:      strings.ToLower(env("LOG_LEVEL", "info")),
+		Env:                      env("APP_ENV", "development"),
+		PublicOrigin:             env("PUBLIC_ORIGIN", "http://localhost:8080"),
+		AdminOrigins:             splitList(env("ADMIN_ORIGINS", "http://localhost:8081")),
+		WebAuthnRPIDs:            splitList(env("WEBAUTHN_RP_IDS", "localhost")),
+		RPDisplayName:            env("RP_DISPLAY_NAME", "Remote"),
+		ListenPublic:             env("LISTEN_PUBLIC", "127.0.0.1:8080"),
+		ListenAdmin:              env("LISTEN_ADMIN", "127.0.0.1:8081"),
+		ListenHealth:             env("LISTEN_HEALTH", "127.0.0.1:8082"),
+		DatabasePath:             env("DATABASE_PATH", "./data/remote.db"),
+		STUNURLs:                 splitList(env("STUN_URLS", "")),
+		TURNURLs:                 splitList(env("TURN_URLS", "")),
+		TURNSecret:               env("TURN_SECRET", ""),
+		ForceRelay:               envBool("TURN_FORCE_RELAY", false),
+		DemoMode:                 envBool("DEMO_MODE", false),
+		SupportName:              env("SUPPORT_NAME", "Support"),
+		AllowInsecureAdminOrigin: envBool("ALLOW_INSECURE_ADMIN_ORIGIN", false),
+		LogLevel:                 strings.ToLower(env("LOG_LEVEL", "info")),
 	}
 
 	if cfg.Env != "development" && cfg.Env != "production" {
@@ -95,8 +100,17 @@ func Load() (*Config, error) {
 		return nil, errors.New("WEBAUTHN_RP_IDS must contain at least one RP ID")
 	}
 
-	if err := validateAdminWebAuthnOrigins(cfg.AdminOrigins, cfg.WebAuthnRPIDs); err != nil {
+	if err := validateAdminWebAuthnOrigins(cfg.AdminOrigins, cfg.WebAuthnRPIDs, cfg.AllowInsecureAdminOrigin); err != nil {
 		return nil, err
+	}
+	if cfg.AllowInsecureAdminOrigin {
+		for _, origin := range cfg.AdminOrigins {
+			if isInsecureNonLocal(origin) {
+				cfg.Warnings = append(cfg.Warnings,
+					"ALLOW_INSECURE_ADMIN_ORIGIN is enabled for "+origin+
+						"; WebAuthn/passkeys will NOT work in a browser on that origin")
+			}
+		}
 	}
 
 	if isInsecureNonLocal(publicOrigin) {
@@ -238,18 +252,19 @@ func validateRPID(rp string) error {
 
 // validateAdminWebAuthnOrigins enforces the secure-context rule and ensures
 // every admin origin has a matching RP ID.
-func validateAdminWebAuthnOrigins(origins, rpIDs []string) error {
+func validateAdminWebAuthnOrigins(origins, rpIDs []string, allowInsecure bool) error {
 	for _, origin := range origins {
 		u, err := url.Parse(origin)
 		if err != nil {
 			return err
 		}
 		host := u.Hostname()
-		if u.Scheme != "https" && !isLocalhost(host) {
+		if u.Scheme != "https" && !isLocalhost(host) && !allowInsecure {
 			return fmt.Errorf(
 				"admin origin %q is not a secure context; WebAuthn requires https:// or localhost. "+
 					"Use split-horizon DNS with the public HTTPS origin, an internal certificate, "+
-					"or an SSH tunnel to http://127.0.0.1, then restart",
+					"or an SSH tunnel to http://127.0.0.1. For a UI-only test with no passkey login, "+
+					"set ALLOW_INSECURE_ADMIN_ORIGIN=true",
 				origin)
 		}
 		if !matchingRPID(host, rpIDs) {

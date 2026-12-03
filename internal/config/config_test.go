@@ -91,6 +91,30 @@ func TestLoadRejectsPlainHTTPAdminOrigin(t *testing.T) {
 	}
 }
 
+func TestLoadAllowsInsecureAdminOriginWithFlag(t *testing.T) {
+	baseEnv(t)
+	t.Setenv("ADMIN_ORIGINS", "http://webbergling.internal:8022")
+	t.Setenv("WEBAUTHN_RP_IDS", "webbergling.internal")
+	t.Setenv("ALLOW_INSECURE_ADMIN_ORIGIN", "true")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.AdminOrigins[0] != "http://webbergling.internal:8022" {
+		t.Fatalf("admin origin = %q", cfg.AdminOrigins[0])
+	}
+	found := false
+	for _, warning := range cfg.Warnings {
+		if strings.Contains(warning, "WebAuthn/passkeys will NOT work") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected insecure-origin warning, got %#v", cfg.Warnings)
+	}
+}
+
 func TestLoadAllowsLocalhostHTTP(t *testing.T) {
 	baseEnv(t)
 	if _, err := Load(); err != nil {
