@@ -72,7 +72,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	logger.Info("database ready",
+		"path", cfg.DatabasePath,
+		"admin_configured", hasAdmin,
+	)
 	if !hasAdmin {
+		logger.Warn("database has no admin; if this is a restart, verify the support-data volume is mounted")
 		token := randomToken()
 		expires := time.Now().UTC().Add(24 * time.Hour)
 		if err := st.EnsureBootstrapToken(token, expires); err != nil {

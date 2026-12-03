@@ -1,3 +1,5 @@
+name: support
+
 services:
   remote:
     image: ghcr.io/rogerbergling/support:${IMAGE_TAG:-latest}
@@ -16,7 +18,7 @@ services:
       - "127.0.0.1:8081:8081"
       - "127.0.0.1:8082:8082"
     volumes:
-      - remote-data:/data
+      - support-data:/data
     read_only: true
     tmpfs:
       - /tmp:size=16m,mode=1777
@@ -29,4 +31,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  remote-data:
+  support-data:
+    name: support-data

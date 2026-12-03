@@ -281,7 +281,9 @@ IMAGE_TAG=sha-<previous> docker compose -f compose.prod.yaml up -d
 
 ## 7. Backups
 
-The database is SQLite in WAL mode under the `remote-data` volume.
+The database is SQLite in WAL mode under the `support-data` volume. Compose
+pins the project name to `support` and the volume name to `support-data`, so
+renaming the checkout directory does not create a fresh database.
 
 ```bash
 docker compose -f compose.prod.yaml exec remote \
@@ -292,7 +294,7 @@ Distroless images have no shell, so use a short-lived helper container or copy
 the volume from the host instead:
 
 ```bash
-docker run --rm -v remote_remote-data:/data -v "$PWD":/backup alpine \
+docker run --rm -v support-data:/data -v "$PWD":/backup alpine \
   sh -c 'cp /data/remote.db /backup/remote-$(date -u +%Y%m%d).db'
 ```
 
@@ -399,6 +401,41 @@ screen capture to web pages.
 The configured admin origin is HTTPS, so the cookie is `Secure`, but the browser
 is on HTTP. Use HTTPS, or set the HTTP origin for the test and keep
 `ALLOW_INSECURE_ADMIN_ORIGIN=true`.
+
+### Admin account disappears after a restart
+
+The admin lives in SQLite under the `support-data` volume. A new Compose project
+name or a removed volume creates a new, empty database and a new bootstrap URL.
+
+Check:
+
+```bash
+docker volume ls | grep -E 'support|remote'
+docker inspect support-remote-1 --format '{{json .Mounts}}'
+docker run --rm -v support-data:/data alpine ls -l /data
+```
+
+`compose.yaml` and `compose.prod.yaml` now pin:
+
+```yaml
+name: support
+volumes:
+  support-data:
+    name: support-data
+```
+
+If the old data is in `remote_remote-data` or `support_remote-data`, stop the
+stack and copy it once:
+
+```bash
+docker compose down
+./scripts/migrate-volume.sh support_remote-data
+# or: ./scripts/migrate-volume.sh remote_remote-data
+docker compose up -d
+```
+
+Never use `docker compose down -v` on a deployment you want to keep. If you run
+`docker run` manually, mount `support-data:/data`.
 
 ---
 

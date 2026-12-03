@@ -375,6 +375,12 @@ non-root, with all capabilities dropped. The image creates `/data` owned by the
 non-root user. If you replace the named volume with a bind mount, make the host
 directory writable by UID/GID `65532` (`chown 65532:65532 ./data`).
 
+The Compose files pin the project name to `support` and store SQLite in the
+`support-data` volume, so recreating the container does not recreate the admin.
+Do not use `docker compose down -v` on a deployment you want to keep. If an old
+volume needs migrating, see
+[docs/deployment.md](docs/deployment.md#admin-account-disappears-after-a-restart).
+
 TURN runs separately from the app container. See [deploy/turn](deploy/turn).
 
 ---
