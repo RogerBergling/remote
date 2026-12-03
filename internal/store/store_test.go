@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -16,6 +17,33 @@ func openTestStore(t *testing.T) *Store {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	return st
+}
+
+func TestPasswordColumnMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`CREATE TABLE admin_user (
+		id TEXT PRIMARY KEY,
+		username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+		display_name TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		disabled_at INTEGER
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = raw.Close()
+
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("open migrated db: %v", err)
+	}
+	defer st.Close()
+	if _, err := st.DB().Exec(`SELECT password_hash FROM admin_user`); err != nil {
+		t.Fatalf("password_hash column missing: %v", err)
+	}
 }
 
 func TestBootstrapLifecycle(t *testing.T) {

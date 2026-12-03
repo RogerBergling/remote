@@ -86,6 +86,11 @@ WebAuthn requires HTTPS or `localhost`. A plain HTTP admin origin on a
 non-localhost hostname is rejected at startup. Backend ports may use plain HTTP
 inside the private network.
 
+If OneGate or another proxy fronts `/admin`, set `ADMIN_ORIGINS` to the public
+HTTPS URL the browser sees, not the internal HTTP address. The proxy should
+preserve `Host` and `Origin`. Password login works without WebAuthn, but HTTPS
+is still required so the password is not sent in clear.
+
 WebRTC (optional but recommended for internet users):
 
 ```env
@@ -145,16 +150,16 @@ docker compose -f compose.prod.yaml logs --tail=30
 Look for:
 
 ```text
-bootstrap required: open this single-use URL, then enroll a passkey
+bootstrap required: open this single-use URL, then set the admin password
   url=https://remote.bergling.net/admin/bootstrap?token=...
 ```
 
-Open it, choose a username and display name, and enroll the first passkey. The
-token is single-use and expires after 24 hours. Add a second passkey from the
-dashboard using a different authenticator or device.
+Open it, choose a username, display name, and password. The token is single-use
+and expires after 24 hours. Sign in at `/admin` with that password. Passkeys are
+optional; add one from the dashboard if the browser and origin support WebAuthn.
 
-There are no recovery codes yet. If all passkeys are lost, recovery requires
-host-level database intervention.
+There are no recovery codes. A lost password requires host-level database
+intervention.
 
 ---
 
@@ -170,7 +175,7 @@ Expected:
 
 - `/healthz` returns JSON with `"status":"ok"` and the current phase.
 - Public and admin pages return `200` over HTTPS.
-- `/admin` requires a passkey; the public page does not expose admin routes.
+- `/admin` requires a password or passkey; the public page does not expose admin routes.
 - `/api/meta` returns the demo flag and support name.
 - The bootstrap URL is absent from logs after setup.
 
@@ -178,7 +183,7 @@ Screen view check:
 
 1. Create a ticket in a private browser window.
 2. Sign in as admin at `/admin`, claim the ticket, click **View screen**, and
-   verify with a passkey.
+   confirm your password or passkey.
 3. The user clicks **Share screen** and selects a window.
 4. Video and chat should work. End the view and close the ticket.
 
@@ -230,8 +235,9 @@ ALLOW_INSECURE_ADMIN_ORIGIN=true
 ```
 
 The server starts, but the browser refuses WebAuthn on that origin. Admin
-bootstrap/login, passkey step-up, and screen view will not work. Do not use this
-override in production.
+bootstrap/login and screen view work with the password, but the password is sent
+in clear over HTTP. Use HTTPS at the proxy. Do not use this override in
+production.
 
 ---
 
@@ -272,7 +278,8 @@ docker run --rm -v remote_remote-data:/data -v "$PWD":/backup alpine \
 ```
 
 Encrypt backups at rest and test a restore. The database contains ticket
-metadata, chat, audit events, passkey public keys, and session hashes.
+metadata, chat, audit events, password hashes, passkey public keys, and session
+hashes.
 
 ---
 
@@ -288,21 +295,21 @@ Run the demo as a separate deployment:
 - periodic data reset.
 
 The public page shows a demo banner. Anyone can create a ticket, chat, and
-request a view; the admin plane is still passkey-protected. Screen sharing is
-real if a visitor chooses it.
+request a view; the admin plane is still password/passkey protected. Screen
+sharing is real if a visitor chooses it.
 
 ---
 
 ## 9. Operations checklist
 
 - [ ] 443/tcp only at the edge; 8080/8081/8082 loopback only.
-- [ ] Admin `/admin` protected by passkey and HTTPS.
+- [ ] Admin `/admin` protected by password/passkey and HTTPS.
 - [ ] HAProxy HSTS and rate limits enabled.
 - [ ] TURN on a separate IP/ports, private peer ranges denied.
 - [ ] `SESSION_KEY` and `TICKET_HMAC_KEY` are long, random, and different.
 - [ ] `TURN_SECRET` matches coturn.
 - [ ] `ALLOW_INSECURE_ADMIN_ORIGIN` is false.
-- [ ] Two admin passkeys enrolled.
+- [ ] Two admin passkeys enrolled (optional, recommended).
 - [ ] Database backups tested.
 - [ ] GHCR image pinned by tag/digest.
 - [ ] Demo uses separate data and no real secrets.

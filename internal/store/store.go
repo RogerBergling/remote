@@ -23,11 +23,12 @@ var ErrNotFound = errors.New("not found")
 
 // Admin is the single administrator account.
 type Admin struct {
-	ID          string
-	Username    string
-	DisplayName string
-	CreatedAt   time.Time
-	DisabledAt  *time.Time
+	ID           string
+	Username     string
+	DisplayName  string
+	PasswordHash string
+	CreatedAt    time.Time
+	DisabledAt   *time.Time
 }
 
 // CredentialRecord is a stored WebAuthn credential.
@@ -115,6 +116,7 @@ CREATE TABLE IF NOT EXISTS admin_user (
     id TEXT PRIMARY KEY,
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
     display_name TEXT NOT NULL,
+    password_hash TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     disabled_at INTEGER
 );
@@ -258,7 +260,43 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
+	if err := ensureColumn(db, "admin_user", "password_hash", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &Store{db: db}, nil
+}
+
+// ensureColumn adds a column to an existing SQLite table. It keeps older
+// databases from the pre-password build working without a manual migration.
+func ensureColumn(db *sql.DB, table, column, definition string) error {
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	found := false
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull, pk int
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &defaultValue, &pk); err != nil {
+			return err
+		}
+		if name == column {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if found {
+		return nil
+	}
+	_, err = db.Exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition)
+	return err
 }
 
 // Close closes the database.
@@ -309,17 +347,40 @@ func (s *Store) CreateAdminWithCredential(admin Admin, cred CredentialRecord) er
 	return tx.Commit()
 }
 
+// CreateAdminWithPassword creates an admin with a password and no passkey.
+func (s *Store) CreateAdminWithPassword(admin Admin) error {
+	_, err := s.db.Exec(
+		`INSERT INTO admin_user(id, username, display_name, password_hash, created_at)
+		 VALUES(?,?,?,?,?)`,
+		admin.ID, admin.Username, admin.DisplayName, admin.PasswordHash, admin.CreatedAt.Unix(),
+	)
+	return err
+}
+
+// SetPassword replaces the password hash.
+func (s *Store) SetPassword(userID, hash string) error {
+	res, err := s.db.Exec(`UPDATE admin_user SET password_hash = ? WHERE id = ?`, hash, userID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // AdminByUsername loads an admin by username.
 func (s *Store) AdminByUsername(username string) (Admin, error) {
 	return scanAdmin(s.db.QueryRow(
-		`SELECT id, username, display_name, created_at, disabled_at
+		`SELECT id, username, display_name, password_hash, created_at, disabled_at
 		 FROM admin_user WHERE username = ? COLLATE NOCASE`, username))
 }
 
 // AdminByID loads an admin by ID.
 func (s *Store) AdminByID(id string) (Admin, error) {
 	return scanAdmin(s.db.QueryRow(
-		`SELECT id, username, display_name, created_at, disabled_at
+		`SELECT id, username, display_name, password_hash, created_at, disabled_at
 		 FROM admin_user WHERE id = ?`, id))
 }
 
@@ -327,7 +388,7 @@ func scanAdmin(row *sql.Row) (Admin, error) {
 	var a Admin
 	var created int64
 	var disabled sql.NullInt64
-	if err := row.Scan(&a.ID, &a.Username, &a.DisplayName, &created, &disabled); err != nil {
+	if err := row.Scan(&a.ID, &a.Username, &a.DisplayName, &a.PasswordHash, &created, &disabled); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return a, ErrNotFound
 		}

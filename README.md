@@ -3,9 +3,9 @@
 **Remote support for humans and machines, without giving the internet a path
 into the broker.**
 
-**Status:** Phase 2 · 2026-12-03 · passkey admin, tickets, queue, audit,
-view-only WebRTC, ticket chat, TURN, and a public demo mode are implemented.
-The Linux agent is next.
+**Status:** Phase 2 · 2026-12-03 · password admin login with optional passkeys,
+tickets, queue, audit, view-only WebRTC, ticket chat, TURN, and a public demo
+mode are implemented. The Linux agent is next.
 
 Remote is a self-hosted support portal at `https://remote.bergling.net`. A user
 opens the site, creates a support ticket, and waits. The single administrator
@@ -30,9 +30,9 @@ broker itself is never a remote-control target.
 | # | Decision |
 | --- | --- |
 | 1 | No-install users are **view-only**. Full control requires the agent. |
-| 2 | One origin: `https://remote.bergling.net`. The public portal is at `/`; the admin plane is at `/admin` on the same origin. HAProxy routes `/admin` to the admin listener and can add source-IP ACLs. One passkey (RP ID `remote.bergling.net`) works inside and outside. |
+| 2 | One origin: `https://remote.bergling.net`. The public portal is at `/`; the admin plane is at `/admin` on the same origin. HAProxy routes `/admin` to the admin listener and can add source-IP ACLs. Password login works everywhere; an optional passkey uses RP ID `remote.bergling.net`. |
 | 3 | The agent is custom from day one, for Linux, and does not require an installer: one static binary, optional systemd user unit. |
-| 4 | One administrator. Multiple passkeys, no RBAC. |
+| 4 | One administrator. Username + password by default; passkeys are optional and can be added later. No RBAC. |
 
 The hard boundary is deliberate: a normal browser cannot inject keyboard and
 mouse events into the operating system. TeamViewer's “no install” QuickSupport
@@ -47,7 +47,7 @@ Internet, inbound 443/tcp only
 │
 ├── remote.bergling.net       one origin
 │   ├── /                     public app: tickets, waiting room, screen share
-│   └── /admin                admin app: passkeys, queue, control
+│   └── /admin                admin app: login, queue, control
 ├── agent.bergling.net        outbound mTLS/WSS from agents
 └── turn.bergling.net         TURN/TLS 443 for WebRTC relay
 
@@ -66,7 +66,7 @@ operations.
 
 The hostnames are examples; the invariant is that the admin plane is a
 **separate listener and cookie path** (`/admin`) with HAProxy ACLs and app-level
-passkey authorization. Because it shares the origin with the public portal, the
+authentication/authorization. Because it shares the origin with the public portal, the
 origin-isolation benefit of a separate hostname is not present. The admin
 cookie is `Path=/admin`, the admin listener has no ticket-creation route, and
 every admin request is authenticated and CSRF-checked. A separate `admin.`
@@ -77,9 +77,9 @@ hostname remains an option but is not required.
 ## Phase 1 implemented
 
 - Public ticket creation, status polling, and cancellation.
-- Single-admin bootstrap with a one-time URL.
-- WebAuthn passkey registration and username + passkey login.
-- Passkey step-up and adding a second passkey.
+- Single-admin bootstrap with a one-time URL and a password.
+- Username + password login; optional WebAuthn passkeys and passkey step-up.
+- Changing the admin password and adding passkeys from the dashboard.
 - Admin queue with claim and close actions.
 - SQLite persistence with WAL, audit events, and ticket events.
 - Separate public and admin listeners, `Path=/admin` cookies, CSRF checks,
@@ -94,8 +94,8 @@ control are not.
 
 ## Phase 2 implemented
 
-- Admin starts a view for a claimed ticket; a fresh passkey assertion is
-  required first.
+- Admin starts a view for a claimed ticket; a fresh password or passkey
+  verification is required first.
 - User sees an explicit consent prompt and shares a screen, window, or tab with
   the browser's own picker.
 - WebRTC video is view-only; no keyboard or mouse channel exists.
@@ -115,8 +115,8 @@ The Linux agent, full control, and recording are not implemented yet.
 ## What it will do
 
 - A user creates a ticket without an account or an installed app.
-- The admin logs in with a username and a passkey, sees the queue, and claims
-  a ticket.
+- The admin logs in with a username/password or an optional passkey, sees the
+  queue, and claims a ticket.
 - The user explicitly consents to share a screen, window, or tab. The admin
   gets a view-only WebRTC stream and chat.
 - Full control uses the Linux agent: outbound-only, Ed25519 device identity,
@@ -135,9 +135,10 @@ The Linux agent, full control, and recording are not implemented yet.
 - It will not expose SSH, RDP, VNC, or a database directly to the internet.
 - It will not proxy arbitrary host/port pairs.
 - It will not install an agent on the broker host.
-- It will not use a password, email reset, or SMS recovery for the admin.
-- It does not yet provide recovery codes or an automated break-glass path.
-  Enroll two passkeys on different authenticators.
+- It does not provide email or SMS recovery. A lost password requires
+  host-level intervention.
+- It does not provide recovery codes or an automated break-glass path. The
+  password or a second passkey is the fallback.
 - It does not record sessions.
 - It will not support Windows/macOS agents in v1.
 - It will not support mobile-browser screen capture in v1.
@@ -172,7 +173,7 @@ The app builds and starts three listeners:
 | Listener | Default | Purpose |
 | --- | --- | --- |
 | Public | `http://localhost:8080` | Ticket creation and status |
-| Admin | `http://localhost:8081/admin` | Passkey login, bootstrap, queue |
+| Admin | `http://localhost:8081/admin` | Password/passkey login, bootstrap, queue |
 | Health | `http://localhost:8082/healthz` | Private health check |
 
 ```bash
@@ -181,7 +182,8 @@ make run
 ```
 
 Open `http://localhost:8080` and `http://localhost:8081/admin`. The public
-portal creates real tickets. The admin page requires a passkey.
+portal creates real tickets. The admin page requires a password; a passkey can
+be added later.
 
 ### Testing before HTTPS
 
@@ -196,9 +198,10 @@ WEBAUTHN_RP_IDS=webbergling.internal
 ALLOW_INSECURE_ADMIN_ORIGIN=true
 ```
 
-The server starts, but **passkeys will not work in the browser** on that
-origin. You can test public tickets and chat, but not admin login, bootstrap, or
-screen view.
+The server starts. Passkeys will not work in the browser on that origin, but
+password login, bootstrap, tickets, chat, and screen view work. The password is
+sent in clear over HTTP, so use HTTPS at OneGate or a reverse proxy even for
+testing. Do not use this override in production.
 
 For a full admin test without public HTTPS, use an SSH tunnel to localhost:
 
@@ -226,19 +229,17 @@ insecure override in production.
 On start, if no administrator exists, the server logs a one-time bootstrap URL:
 
 ```text
-bootstrap required: open this single-use URL, then enroll a passkey
+bootstrap required: open this single-use URL, then set the admin password
   url=http://localhost:8081/admin/bootstrap?token=...
 ```
 
-Open it, choose a username and display name, and enroll the first passkey. The
-token is single-use and expires after 24 hours. After that, sign in at
-`/admin` with username + passkey. Add a second passkey from the dashboard while
-you still have access; use a different authenticator or device, and expect a
-fresh step-up assertion first.
+Open it, choose a username, display name, and password. The token is single-use
+and expires after 24 hours. After that, sign in at `/admin` with the username and
+password you chose. Passkeys are optional; add one from the dashboard if your
+browser and origin support WebAuthn.
 
-The current build has no self-service recovery codes. Enroll two passkeys on
-different authenticators. If all passkeys are lost, recovery requires
-host-level database intervention; an automated break-glass flow is planned.
+There are no recovery codes. A lost password requires host-level database
+intervention.
 
 Tickets created on the public page appear in the admin queue. Claim and close
 them from the dashboard. Audit events are written to SQLite.
@@ -247,7 +248,7 @@ them from the dashboard. Audit events are written to SQLite.
 
 1. The user creates a ticket.
 2. The admin signs in, claims the ticket, and clicks **View screen**.
-3. The admin verifies with a fresh passkey assertion.
+3. The admin confirms with a fresh password or passkey step-up.
 4. The user clicks **Share screen** and picks a screen, window, or tab in the
    browser's picker.
 5. Video appears in the admin page. Chat is available both ways.
@@ -294,7 +295,7 @@ TICKET_HMAC_KEY=<different long random value>
 The public page shows a **Demo instance** banner. Use a separate database and
 volume, do not put real secrets or fleet access in it, and clear the demo data
 periodically. Anyone can create tickets, chat, and request a view; the admin
-plane is still passkey-protected. Screen sharing is real, so the banner warns
+plane is still login-protected. Screen sharing is real, so the banner warns
 visitors not to share sensitive content.
 
 Checks:
@@ -351,7 +352,7 @@ TURN runs separately from the app container. See [deploy/turn](deploy/turn).
 single origin, routes `/admin` to the admin listener, and includes an optional
 source-IP ACL for internal-only admin access.
 
-Phase 2 now includes SQLite, passkey registration/login, step-up, tickets, the
+Phase 2 now includes SQLite, password/passkey login, step-up, tickets, the
 queue, audit events, view-only WebRTC, chat, and TURN credential issuance. The
 Linux agent is the next implementation phase.
 
@@ -392,8 +393,9 @@ docs/                       architecture, threat model, deployment
   is a higher risk than with a separate hostname. Strict CSP, no inline
   scripts, escaped text, and CSRF checks are mandatory; a separate admin host
   remains the stronger option if the threat model changes.
-- Passkeys require user verification; starting a screen view requires a fresh
-  assertion, and adding a passkey does too.
+- Passwords are stored as Argon2id hashes; failed logins are rate-limited.
+- Passkeys are optional. When present, starting a screen view still requires a
+  fresh password or passkey step-up.
 - WebRTC media is DTLS-SRTP encrypted. TURN relays ciphertext; it does not
   decode the screen.
 - TURN credentials are short-lived HMAC credentials, not a static password.
@@ -422,7 +424,14 @@ acceptance tests. Report vulnerabilities privately; see
 
 There is one origin, `https://remote.bergling.net`, so there is no internal
 passkey problem. HAProxy decides who can reach `/admin` from inside or outside;
-the app then requires a passkey and CSRF token regardless.
+the app then requires a login and CSRF token regardless.
+
+If the admin port is behind OneGate and a firewall, keep that network boundary
+and let OneGate terminate HTTPS. Set `ADMIN_ORIGINS` to the public URL the
+browser actually uses, not the internal HTTP port. OneGate should preserve the
+`Host` and `Origin` headers. Password login works over HTTP, but the password
+would be sent in clear; always use HTTPS at the proxy. Passkeys need a secure
+browser context, so they will not work on a plain-HTTP internal URL.
 
 If you use a separate internal hostname, it needs its own HTTPS certificate and
 its own WebAuthn RP ID, and therefore its own passkey registration. Plain HTTP

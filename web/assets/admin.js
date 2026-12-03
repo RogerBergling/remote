@@ -10,6 +10,9 @@
   const loginForm = el("login-form");
   const bootstrapError = el("bootstrap-error");
   const loginError = el("login-error");
+  const loginPasskey = el("login-passkey");
+  const passkeyNote = el("passkey-note");
+  const changePasswordButton = el("change-password");
   const dashboardError = el("dashboard-error");
   const dashboardMessage = el("dashboard-message");
   const queueList = el("queue-list");
@@ -34,6 +37,15 @@
   const ticketChatForm = el("ticket-chat-form");
   const ticketChatInput = el("ticket-chat-input");
   const ticketChatError = el("ticket-chat-error");
+  const passwordModal = el("password-modal");
+  const passwordModalForm = el("password-modal-form");
+  const passwordModalTitle = el("password-modal-title");
+  const passwordModalCurrent = el("password-modal-current");
+  const passwordModalNewFields = el("password-modal-new-fields");
+  const passwordModalNew = el("password-modal-new");
+  const passwordModalConfirm = el("password-modal-confirm");
+  const passwordModalError = el("password-modal-error");
+  const passwordModalCancel = el("password-modal-cancel");
 
   let csrf = "";
   let pollTimer = null;
@@ -41,6 +53,12 @@
   let viewState = null;
   let pendingCandidates = [];
   let chatState = null;
+  let hasPassword = false;
+  let passkeyCount = 0;
+  let stepUpFresh = false;
+  let passwordModalResolve = null;
+  let passwordModalReject = null;
+  const passkeySupported = Boolean(window.PublicKeyCredential);
 
   function show(node, visible) {
     node.hidden = !visible;
@@ -202,6 +220,11 @@
 
   async function load() {
     hideAll();
+    loginPasskey.hidden = !passkeySupported;
+    passkeyNote.textContent = passkeySupported
+      ? "Passkeys are optional. They require a browser and origin that support WebAuthn."
+      : "This browser does not support passkeys. Use your password.";
+    changePasswordButton.hidden = true;
     setError(bootstrapError, "");
     setError(loginError, "");
     setError(dashboardError, "");
@@ -229,8 +252,17 @@
     try {
       const session = await api("/admin/api/session");
       csrf = session.csrf;
+      hasPassword = Boolean(session.has_password);
+      passkeyCount = Number(session.passkey_count || 0);
+      stepUpFresh = Boolean(session.step_up_fresh);
       adminIdentity.textContent = `${session.display_name} (@${session.username})`;
-      adminBadge.textContent = session.step_up_fresh ? "Verified" : "Signed in";
+      adminBadge.textContent = stepUpFresh ? "Verified" : "Signed in";
+      changePasswordButton.hidden = !hasPassword;
+      el("add-passkey").hidden = !passkeySupported;
+      loginPasskey.hidden = !passkeySupported;
+      passkeyNote.textContent = passkeySupported
+        ? "Passkeys are optional. They require a browser and origin that support WebAuthn."
+        : "This browser does not support passkeys. Use your password.";
       show(dashboardSection, true);
       await refreshQueue();
       startPolling();
@@ -499,7 +531,82 @@
     });
   }
 
+  function openPasswordModal({ title, newPassword }) {
+    if (passwordModalResolve) {
+      passwordModalReject?.(new Error("Verification cancelled."));
+    }
+    return new Promise((resolve, reject) => {
+      passwordModalResolve = resolve;
+      passwordModalReject = reject;
+      passwordModalTitle.textContent = title;
+      passwordModalCurrent.value = "";
+      passwordModalNew.value = "";
+      passwordModalConfirm.value = "";
+      setError(passwordModalError, "");
+      show(passwordModalNewFields, Boolean(newPassword));
+      show(passwordModal, true);
+      passwordModalCurrent.focus();
+    });
+  }
+
+  function closePasswordModal(error) {
+    show(passwordModal, false);
+    const reject = passwordModalReject;
+    passwordModalResolve = null;
+    passwordModalReject = null;
+    if (error && reject) reject(error);
+  }
+
+  passwordModalForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const current = passwordModalCurrent.value;
+    if (!current) {
+      setError(passwordModalError, "Enter your current password.");
+      return;
+    }
+    if (!passwordModalNewFields.hidden) {
+      const next = passwordModalNew.value;
+      const confirm = passwordModalConfirm.value;
+      if (next.length < 12) {
+        setError(passwordModalError, "Use at least 12 characters.");
+        return;
+      }
+      if (next !== confirm) {
+        setError(passwordModalError, "The new passwords do not match.");
+        return;
+      }
+      const resolve = passwordModalResolve;
+      closePasswordModal(null);
+      resolve({ current, next });
+      return;
+    }
+    const resolve = passwordModalResolve;
+    closePasswordModal(null);
+    resolve(current);
+  });
+
+  passwordModalCancel.addEventListener("click", () => {
+    closePasswordModal(new Error("Verification was cancelled."));
+  });
+
   async function performStepUp() {
+    if (hasPassword) {
+      const password = await openPasswordModal({
+        title: "Confirm your admin password",
+        newPassword: false,
+      });
+      await api("/admin/api/stepup/password", {
+        method: "POST",
+        body: JSON.stringify({ password }),
+      });
+      stepUpFresh = true;
+      adminBadge.textContent = "Verified";
+      return;
+    }
+
+    if (!passkeySupported) {
+      throw new Error("No password or supported passkey is available.");
+    }
     const stepOptions = await api("/admin/api/stepup/begin", {
       method: "POST",
       body: "{}",
@@ -510,6 +617,8 @@
       method: "POST",
       body: JSON.stringify(credentialJSON(assertion, false)),
     });
+    stepUpFresh = true;
+    adminBadge.textContent = "Verified";
   }
 
   async function startView(ticket) {
@@ -686,30 +795,39 @@
     const token = new URLSearchParams(window.location.search).get("token");
     const username = el("bootstrap-username").value.trim();
     const displayName = el("bootstrap-display-name").value.trim();
+    const password = el("bootstrap-password").value;
+    const passwordConfirm = el("bootstrap-password-confirm").value;
     if (!token) {
       setError(bootstrapError, "The bootstrap token is missing from the URL.");
       return;
     }
-    if (!window.PublicKeyCredential) {
-      setError(bootstrapError, "This browser does not support passkeys.");
+    if (!username) {
+      setError(bootstrapError, "Enter a username.");
+      return;
+    }
+    if (!displayName) {
+      setError(bootstrapError, "Enter a display name.");
+      return;
+    }
+    if (password.length < 12) {
+      setError(bootstrapError, "Use a password of at least 12 characters.");
+      return;
+    }
+    if (password !== passwordConfirm) {
+      setError(bootstrapError, "The passwords do not match.");
       return;
     }
     const button = bootstrapForm.querySelector("button[type=submit]");
     button.disabled = true;
     try {
-      const options = await api("/admin/api/bootstrap/begin", {
+      await api("/admin/api/bootstrap/password", {
         method: "POST",
         body: JSON.stringify({
           token,
           username,
           display_name: displayName,
+          password,
         }),
-      });
-      const credential = await navigator.credentials.create(decodeCreationOptions(options));
-      if (!credential) throw new Error("Passkey creation was cancelled.");
-      await api("/admin/api/bootstrap/finish", {
-        method: "POST",
-        body: JSON.stringify(credentialJSON(credential, true)),
       });
       window.history.replaceState({}, "", "/admin");
       await load();
@@ -724,16 +842,42 @@
     event.preventDefault();
     setError(loginError, "");
     const username = el("login-username").value.trim();
+    const password = el("login-password").value;
     if (!username) {
       setError(loginError, "Enter your username.");
       return;
     }
-    if (!window.PublicKeyCredential) {
-      setError(loginError, "This browser does not support passkeys.");
+    if (!password) {
+      setError(loginError, "Enter your password.");
       return;
     }
     const button = loginForm.querySelector("button[type=submit]");
     button.disabled = true;
+    try {
+      await api("/admin/api/login/password", {
+        method: "POST",
+        body: JSON.stringify({ username, password }),
+      });
+      await load();
+    } catch (error) {
+      setError(loginError, error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  loginPasskey.addEventListener("click", async () => {
+    setError(loginError, "");
+    const username = el("login-username").value.trim();
+    if (!username) {
+      setError(loginError, "Enter your username first.");
+      return;
+    }
+    if (!passkeySupported) {
+      setError(loginError, "This browser does not support passkeys.");
+      return;
+    }
+    loginPasskey.disabled = true;
     try {
       const options = await api("/admin/api/login/begin", {
         method: "POST",
@@ -749,12 +893,39 @@
     } catch (error) {
       setError(loginError, error.message);
     } finally {
-      button.disabled = false;
+      loginPasskey.disabled = false;
+    }
+  });
+
+  changePasswordButton.addEventListener("click", async () => {
+    setError(dashboardError, "");
+    setMessage(dashboardMessage, "");
+    let values;
+    try {
+      values = await openPasswordModal({
+        title: "Change admin password",
+        newPassword: true,
+      });
+    } catch {
+      return;
+    }
+    try {
+      await api("/admin/api/password", {
+        method: "POST",
+        body: JSON.stringify({ current_password: values.current, new_password: values.next }),
+      });
+      setMessage(dashboardMessage, "Password changed.");
+    } catch (error) {
+      setError(dashboardError, error.message);
     }
   });
 
   el("add-passkey").addEventListener("click", async (event) => {
     const button = event.currentTarget;
+    if (!passkeySupported) {
+      setError(dashboardError, "This browser does not support passkeys.");
+      return;
+    }
     button.disabled = true;
     setError(dashboardError, "");
     setMessage(dashboardMessage, "");

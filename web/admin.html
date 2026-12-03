@@ -18,7 +18,7 @@
         <span class="brand-mark" aria-hidden="true">R</span>
         <span class="brand-name">Remote admin</span>
       </div>
-      <span id="admin-badge" class="badge">Passkey required</span>
+      <span id="admin-badge" class="badge">Login required</span>
     </div>
   </header>
 
@@ -28,16 +28,16 @@
       <h1>Open the one-time bootstrap URL.</h1>
       <p class="lede">
         The server printed a single-use setup URL to its logs on first start.
-        Open that URL to enroll the first passkey. It expires after 24 hours.
+        Open that URL to set the administrator password. It expires after 24 hours.
       </p>
     </section>
 
     <section id="bootstrap-section" class="card form-card" hidden>
       <p class="card-kicker">First run</p>
-      <h2>Create the administrator passkey</h2>
+      <h2>Create the administrator account</h2>
       <p class="muted">
-        This is the only account. Use a hardware security key or a platform
-        passkey with user verification. You can add a second passkey later.
+        This is the only account. Set a password of at least 12 characters.
+        Passkeys are optional and can be added later from the dashboard.
       </p>
       <form id="bootstrap-form" novalidate>
         <div class="field">
@@ -50,25 +50,43 @@
           <input id="bootstrap-display-name" name="display_name" type="text" maxlength="100"
                  autocomplete="name" required>
         </div>
-        <button class="button" type="submit">Enroll passkey</button>
+        <div class="field">
+          <label for="bootstrap-password">Password</label>
+          <input id="bootstrap-password" name="password" type="password" minlength="12"
+                 maxlength="200" autocomplete="new-password" required>
+        </div>
+        <div class="field">
+          <label for="bootstrap-password-confirm">Confirm password</label>
+          <input id="bootstrap-password-confirm" name="password_confirm" type="password" minlength="12"
+                 maxlength="200" autocomplete="new-password" required>
+        </div>
+        <button class="button" type="submit">Create administrator</button>
         <p id="bootstrap-error" class="form-error" role="alert" hidden></p>
       </form>
     </section>
 
     <section id="login-section" class="card form-card" hidden>
       <p class="card-kicker">Admin sign-in</p>
-      <h2>Sign in with your passkey</h2>
+      <h2>Sign in</h2>
       <p class="muted">
-        Username first, then the browser asks for your passkey. There is no
-        password and no email reset.
+        Use the username and password set at first run. A passkey is optional.
       </p>
       <form id="login-form" novalidate>
         <div class="field">
           <label for="login-username">Username</label>
           <input id="login-username" name="username" type="text" maxlength="64"
-                 autocomplete="username webauthn" required>
+                 autocomplete="username" required>
         </div>
-        <button class="button" type="submit">Continue with passkey</button>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input id="login-password" name="password" type="password" maxlength="200"
+                 autocomplete="current-password" required>
+        </div>
+        <button class="button" type="submit">Sign in</button>
+        <button id="login-passkey" class="button button-secondary" type="button">Use a passkey</button>
+        <p id="passkey-note" class="muted">
+          Passkeys are optional. They require a browser and origin that support WebAuthn.
+        </p>
         <p id="login-error" class="form-error" role="alert" hidden></p>
       </form>
     </section>
@@ -81,6 +99,7 @@
           <p class="muted" id="admin-identity"></p>
         </div>
         <div class="button-row">
+          <button id="change-password" class="button button-secondary" type="button">Change password</button>
           <button id="add-passkey" class="button button-secondary" type="button">Add passkey</button>
           <button id="logout" class="button button-secondary" type="button">Sign out</button>
         </div>
@@ -137,10 +156,41 @@
     </section>
   </main>
 
+  <div id="password-modal" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="password-modal-title">
+      <p class="card-kicker">Admin verification</p>
+      <h2 id="password-modal-title">Confirm your password</h2>
+      <form id="password-modal-form">
+        <div class="field">
+          <label for="password-modal-current">Current password</label>
+          <input id="password-modal-current" type="password" maxlength="200"
+                 autocomplete="current-password" required>
+        </div>
+        <div id="password-modal-new-fields" hidden>
+          <div class="field">
+            <label for="password-modal-new">New password</label>
+            <input id="password-modal-new" type="password" minlength="12" maxlength="200"
+                   autocomplete="new-password">
+          </div>
+          <div class="field">
+            <label for="password-modal-confirm">Confirm new password</label>
+            <input id="password-modal-confirm" type="password" minlength="12" maxlength="200"
+                   autocomplete="new-password">
+          </div>
+        </div>
+        <p id="password-modal-error" class="form-error" role="alert" hidden></p>
+        <div class="button-row">
+          <button class="button" type="submit">Continue</button>
+          <button id="password-modal-cancel" class="button button-secondary" type="button">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <footer class="site-footer">
     <div class="wrap footer-inner">
       <p>Remote admin · Phase 2</p>
-      <p class="muted">Passkey only. Separate admin cookie.</p>
+      <p class="muted">Password or passkey. Separate admin cookie.</p>
     </div>
   </footer>
 

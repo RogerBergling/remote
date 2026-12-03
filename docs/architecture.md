@@ -35,7 +35,8 @@ Those machines run the same agent outbound-only; no inbound ports are opened.
 3. **The agent is custom from day one, for Linux, and does not require an
    installer.** It is a single static binary. An optional systemd user unit is
    a convenience, not a requirement.
-4. **Single administrator.** One admin account, multiple passkeys, no RBAC.
+4. **Single administrator.** One admin account with a local password; passkeys
+   are optional. No RBAC.
 
 ### Non-goals for v1
 
@@ -183,10 +184,10 @@ source-IP ACL.
 ### 5.3 Admin app
 
 - Same binary, separate listener, mounted under `/admin` on the single origin.
-- Passkey registration/login, step-up assertions, queue, session control, agent
+- Password/passkey login, step-up verification, queue, session control, agent
   inventory, audit viewer, kill switch.
-- Every route requires an admin session and, for control actions, a fresh
-  passkey assertion.
+- Every route requires an admin session and, for sensitive actions, a fresh
+  password or passkey step-up.
 - Admin cookie scoped to `Path=/admin`; public routes never receive it.
 - HAProxy routes `/admin` to this listener; the public listener has no admin
   mux.
@@ -236,25 +237,39 @@ source-IP ACL.
 ### 6.1 Single administrator
 
 - One `admin_user` row.
-- Multiple WebAuthn credentials (hardware key + platform passkey).
-- No password login. No email/SMS reset.
-- Bootstrap via a one-time CLI token printed on the server console.
-- Recovery via a second enrolled passkey. Offline single-use recovery codes are
-  planned and not implemented yet.
+- Username + password is the default credential. Passwords are stored as
+  Argon2id hashes; minimum 12 characters.
+- Optional WebAuthn credentials (hardware key + platform passkey) can be added
+  from the dashboard.
+- No email/SMS reset. The password or a second passkey is the recovery path.
+- Bootstrap via a one-time URL printed on the server console; the first admin
+  sets a password and is signed in.
+- Failed password attempts are rate-limited (five per username/IP per 15
+  minutes).
 
-### 6.2 Passkey rules
+### 6.2 Password rules
 
-- Require user verification (`UV=required`).
+- Argon2id: 64 MiB memory, 3 iterations, 2 lanes, 32-byte key, random 16-byte
+  salt.
+- Validate 12-200 characters; never log the password or hash.
+- Compare in constant time.
+- Rate-limit failed login and step-up attempts.
+- A password-only admin is acceptable behind OneGate/firewalls, but HTTPS at
+  the edge is still required; an HTTP password is a cleartext password.
+
+### 6.3 Passkey rules
+
+- Passkeys are optional. Require user verification (`UV=required`).
 - Prefer resident/discoverable credentials; support username-first login too.
 - Verify origin, RP ID, challenge, and signature server-side; challenges are
   single-use and expire in minutes.
 - Store credential ID, public key, sign count, transports, AAGUID, label, and
   backup flags. Never store a private key.
-- Require a fresh assertion before adding a passkey, starting a session, or
-  viewing an agent.
+- Require a fresh password or passkey step-up before adding a passkey, starting
+  a view, or viewing an agent.
 - Revoke all sessions and step-up state when a credential is added or removed.
 
-### 6.3 Sessions
+### 6.4 Sessions
 
 - `__Secure-` admin cookie (when HTTPS), `Secure`, `HttpOnly`,
   `SameSite=Lax`, `Path=/admin`.
@@ -265,11 +280,11 @@ source-IP ACL.
 - IP and User-Agent hashes are recorded for anomaly detection, not used as
   strict bindings (mobile networks change IPs).
 
-### 6.4 Step-up
+### 6.5 Step-up
 
-Starting a remote session requires an assertion no older than five minutes,
-bound to the action and session. A stolen session cookie alone cannot start a
-session.
+Starting a screen view or adding a passkey requires a fresh password or passkey
+verification no older than five minutes, bound to the session. A stolen session
+cookie alone cannot start a view.
 
 ---
 
@@ -339,7 +354,7 @@ User browser ──HTTPS/WSS──> public app ──signaling──> admin brow
 ### 8.1 Session flow
 
 1. Admin claims a ticket and calls `POST /admin/api/tickets/{id}/view` with a
-   fresh passkey assertion. The server creates a `view_session` in `pending`
+   fresh password or passkey verification. The server creates a `view_session` in `pending`
    state and returns the session ID and ICE servers.
 2. Admin opens `/admin/api/ws` and joins the session. The admin browser creates
    a `recvonly` video transceiver.
@@ -395,7 +410,8 @@ User browser ──HTTPS/WSS──> public app ──signaling──> admin brow
   rendered with `textContent`.
 - `DEMO_MODE=true` adds a public banner and exposes `SUPPORT_NAME` to the
   portal. It is intended for a separate instance, database, and hostname.
-- Demo mode does not weaken admin authentication. It still requires a passkey,
+- Demo mode does not weaken admin authentication. It still requires a password
+  or passkey,
   and screen views still require a fresh assertion and user consent.
 - The demo operator is responsible for clearing the database/volume and for not
   putting real secrets or fleet access in the demo instance.
@@ -478,7 +494,7 @@ capture/input is the next step, not a prerequisite for the portal.
 ## 10. Data model
 
 ```text
-admin_user(id, username, created_at, disabled_at)
+admin_user(id, username, display_name, password_hash, created_at, disabled_at)
 webauthn_credential(id, user_id, credential_id, public_key, sign_count,
                     transports, aaguid, label, backup_eligible,
                     backup_state, created_at, last_used_at)
@@ -551,7 +567,8 @@ These are non-negotiable; tests should assert them.
 - WebRTC: `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_FORCE_RELAY`.
 - Demo: `DEMO_MODE`, `SUPPORT_NAME`.
 - Test-only: `ALLOW_INSECURE_ADMIN_ORIGIN`; the server starts on a plain-HTTP
-  admin origin, but passkeys do not work in the browser. Never use it in
+  admin origin, but passkeys do not work in the browser. Password login still
+  sends the password in clear, so use HTTPS at the edge. Never use it in
   production.
 - No secret is ever rendered into HTML or logged. TURN credentials are
   short-lived and generated per view request.

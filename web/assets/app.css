@@ -519,6 +519,37 @@ textarea:focus {
   flex: 1;
 }
 
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
+}
+
+.modal-card {
+  width: min(440px, 100%);
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.modal-card h2 {
+  margin: 0.2rem 0 0.8rem;
+  font-size: 1.4rem;
+}
+
+.modal-card .button-row {
+  margin-top: 1.2rem;
+}
+
 .admin-head {
   display: flex;
   align-items: flex-start;

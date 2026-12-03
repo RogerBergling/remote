@@ -79,7 +79,7 @@ func run() error {
 			return err
 		}
 		for _, origin := range cfg.AdminOrigins {
-			logger.Warn("bootstrap required: open this single-use URL, then enroll a passkey",
+			logger.Warn("bootstrap required: open this single-use URL, then set the admin password",
 				"url", origin+"/admin/bootstrap?token="+token,
 				"expires", expires.Format(time.RFC3339),
 			)

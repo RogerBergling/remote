@@ -114,8 +114,10 @@ func (s *Server) adminMux() *http.ServeMux {
 	mux.HandleFunc("GET /admin/api/bootstrap/status", s.handleBootstrapStatus)
 	mux.HandleFunc("POST /admin/api/bootstrap/begin", s.handleBootstrapBegin)
 	mux.HandleFunc("POST /admin/api/bootstrap/finish", s.handleBootstrapFinish)
+	mux.HandleFunc("POST /admin/api/bootstrap/password", s.handleBootstrapPassword)
 	mux.HandleFunc("POST /admin/api/login/begin", s.handleLoginBegin)
 	mux.HandleFunc("POST /admin/api/login/finish", s.handleLoginFinish)
+	mux.HandleFunc("POST /admin/api/login/password", s.handlePasswordLogin)
 
 	mux.HandleFunc("GET /admin/api/session", s.withAdmin(s.handleSession))
 	mux.HandleFunc("POST /admin/api/logout", s.withAdmin(s.handleLogout))
@@ -130,6 +132,8 @@ func (s *Server) adminMux() *http.ServeMux {
 	mux.HandleFunc("GET /admin/api/passkeys", s.withAdmin(s.handlePasskeys))
 	mux.HandleFunc("POST /admin/api/stepup/begin", s.withAdmin(s.handleStepUpBegin))
 	mux.HandleFunc("POST /admin/api/stepup/finish", s.withAdmin(s.handleStepUpFinish))
+	mux.HandleFunc("POST /admin/api/stepup/password", s.withAdmin(s.handlePasswordStepUp))
+	mux.HandleFunc("POST /admin/api/password", s.withAdmin(s.handleChangePassword))
 	mux.HandleFunc("POST /admin/api/passkeys/begin", s.withAdmin(s.handlePasskeyBegin))
 	mux.HandleFunc("POST /admin/api/passkeys/finish", s.withAdmin(s.handlePasskeyFinish))
 	return mux

@@ -213,6 +213,68 @@ func TestMetaDemo(t *testing.T) {
 	}
 }
 
+func TestBootstrapPasswordAndLogin(t *testing.T) {
+	s := newTestServer(t)
+	token := "test-bootstrap-token"
+	if err := s.store.EnsureBootstrapToken(token, time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("bootstrap token: %v", err)
+	}
+
+	body := []byte(`{"token":"test-bootstrap-token","username":"roger","display_name":"Roger","password":"a-long-test-password"}`)
+	rec := request(t, s.AdminHandler(), http.MethodPost, "http://localhost:8081/admin/api/bootstrap/password", body, "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("bootstrap status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var sessionCookie *http.Cookie
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == "remote_admin" {
+			sessionCookie = cookie
+		}
+	}
+	if sessionCookie == nil {
+		t.Fatal("session cookie missing")
+	}
+
+	sessionReq := httptest.NewRequest(http.MethodGet, "http://localhost:8081/admin/api/session", nil)
+	sessionReq.AddCookie(sessionCookie)
+	sessionRec := httptest.NewRecorder()
+	s.AdminHandler().ServeHTTP(sessionRec, sessionReq)
+	if sessionRec.Code != http.StatusOK {
+		t.Fatalf("session status = %d", sessionRec.Code)
+	}
+	if !strings.Contains(sessionRec.Body.String(), `"has_password":true`) {
+		t.Fatalf("session body = %s", sessionRec.Body.String())
+	}
+	if !strings.Contains(sessionRec.Body.String(), `"passkey_count":0`) {
+		t.Fatalf("session body = %s", sessionRec.Body.String())
+	}
+
+	loginBody := []byte(`{"username":"roger","password":"a-long-test-password"}`)
+	loginRec := request(t, s.AdminHandler(), http.MethodPost, "http://localhost:8081/admin/api/login/password", loginBody, "application/json")
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login status = %d, body = %s", loginRec.Code, loginRec.Body.String())
+	}
+
+	wrongBody := []byte(`{"username":"roger","password":"wrong-password"}`)
+	wrongRec := request(t, s.AdminHandler(), http.MethodPost, "http://localhost:8081/admin/api/login/password", wrongBody, "application/json")
+	if wrongRec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong password status = %d, want 401", wrongRec.Code)
+	}
+}
+
+func TestBootstrapPasswordPolicy(t *testing.T) {
+	s := newTestServer(t)
+	token := "test-bootstrap-token"
+	if err := s.store.EnsureBootstrapToken(token, time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("bootstrap token: %v", err)
+	}
+	body := []byte(`{"token":"test-bootstrap-token","username":"roger","display_name":"Roger","password":"short"}`)
+	rec := request(t, s.AdminHandler(), http.MethodPost, "http://localhost:8081/admin/api/bootstrap/password", body, "application/json")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body = %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestViewEndpointsRequireAuth(t *testing.T) {
 	s := newTestServer(t)
 

@@ -28,7 +28,8 @@ The most important boundaries:
 
 - The broker is never a remote-control target.
 - The public listener has no admin routes.
-- The admin listener requires a passkey session and CSRF for state changes.
+- The admin listener requires a password or passkey session and CSRF for state
+  changes.
 - Agents dial out; they do not accept inbound connections.
 - TURN must deny private, loopback, link-local, and metadata peers.
 
@@ -36,8 +37,8 @@ The most important boundaries:
 
 In scope:
 
-- passkey registration/login/step-up flaws,
-- session fixation, CSRF, origin-check bypass,
+- password or passkey registration/login/step-up flaws,
+- password hash, rate-limit, or session fixation issues,
 - ticket IDOR or ticket-secret leakage,
 - admin/public route confusion,
 - SQL injection or unsafe rendering,

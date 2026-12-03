@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -31,6 +32,10 @@ var (
 	ErrBootstrapUnavailable = errors.New("bootstrap unavailable")
 	// ErrStepUpRequired means a fresh assertion is required for this action.
 	ErrStepUpRequired = errors.New("step-up required")
+	// ErrRateLimited means too many failed password attempts.
+	ErrRateLimited = errors.New("too many attempts")
+	// ErrPasswordPolicy means the password does not meet the minimum policy.
+	ErrPasswordPolicy = errors.New("password policy")
 )
 
 const (
@@ -78,6 +83,10 @@ type Service struct {
 	byOrigin map[string]*webauthn.WebAuthn
 	only     *webauthn.WebAuthn
 	onlyOrig string
+
+	dummyHash string
+	failMu    sync.Mutex
+	failures  map[string][]time.Time
 }
 
 // New builds a WebAuthn service for every configured admin RP ID.
@@ -90,7 +99,13 @@ func New(st *store.Store, cfg *config.Config, logger *slog.Logger) (*Service, er
 		cfg:      cfg,
 		logger:   logger,
 		byOrigin: make(map[string]*webauthn.WebAuthn),
+		failures: make(map[string][]time.Time),
 	}
+	dummyHash, err := HashPassword("dummy-password-for-timing-only")
+	if err != nil {
+		return nil, err
+	}
+	s.dummyHash = dummyHash
 
 	groups := make(map[string][]string)
 	for _, origin := range cfg.AdminOrigins {

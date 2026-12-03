@@ -33,12 +33,16 @@ func (s *Server) handleBootstrapStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	passkeys, _ := s.store.CredentialsByUser(sess.Data.UserID)
+	admin, _ := s.store.AdminByID(sess.Data.UserID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authenticated": true,
 		"username":      sess.User.Username,
 		"display_name":  sess.User.DisplayName,
 		"csrf":          sess.CSRFToken,
 		"step_up_fresh": sess.StepUpFresh(),
+		"has_password":  admin.PasswordHash != "",
+		"passkey_count": len(passkeys),
 	})
 }
 

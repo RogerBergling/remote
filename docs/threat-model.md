@@ -11,7 +11,7 @@ the admin plane, the Linux agent, TURN, and the data they handle.
 
 | Asset | Why it matters | Where it lives |
 | --- | --- | --- |
-| Admin passkeys and recovery codes | Full control of the broker and fleet | Admin devices, server hashes |
+| Admin password hash and passkeys | Full control of the broker and fleet | Server hashes, admin devices |
 | Admin session cookie | Can claim tickets and start sessions | Admin browser |
 | Agent private keys | Impersonate a managed machine | Agent host only |
 | Agent enrollment tokens | Add a rogue device | One-time, server hash |
@@ -143,34 +143,38 @@ claim tickets or start sessions.
 
 **Controls:**
 
-- `HttpOnly`, `Secure`, `__Host-`, `SameSite` cookies.
+- `HttpOnly`, `Secure`, `__Secure-` cookie scoped to `/admin`.
 - Short idle/absolute lifetimes; rotation on login and step-up.
-- Step-up passkey assertion (max 5 minutes) before starting a session.
+- Fresh password or passkey step-up (max 5 minutes) before starting a view or
+  adding a passkey.
 - Session binding to an IP/UA hash for anomaly detection and alerting.
 - Revoke all sessions on credential changes.
 - Strict CSP, no third-party scripts, no inline event handlers.
 - Dedicated admin browser profile/device recommended.
 
-**Residual risk:** a compromised admin device with an unlocked authenticator can
-still act. Hardware-backed UV and a dedicated device reduce this; nothing
-eliminates it.
+**Residual risk:** a compromised admin device with an unlocked password manager
+or authenticator can still act. A dedicated device and network boundary reduce
+this; nothing eliminates it.
 
-### 5.4 Passkey lockout
+### 5.4 Credential lockout and password guessing
 
-**Attack:** lost device, lost hardware key, or a corrupted credential store
-locks the only admin out.
+**Attack:** a lost password/passkey locks the admin out, or an exposed password
+is guessed or stuffed from a breach.
 
 **Controls:**
 
-- At least two passkeys: one hardware key, one platform passkey.
-- Planned: ten single-use recovery codes, hashed at rest, shown once, stored
-  offline. The current build does not have self-service recovery; the fallback
-  is host-level database intervention.
-- Bootstrap token is one-time and disabled after first enrollment.
+- Password login is the default; passkeys are an optional second path.
+- Argon2id hashes with a random salt; minimum 12 characters.
+- Failed login and step-up attempts are rate-limited per username/IP.
+- Keep `/admin` behind OneGate and firewall rules; terminate HTTPS at the edge.
+- Bootstrap token is one-time and disabled after first setup.
+- A second passkey can be added from the dashboard.
 - Documented break-glass procedure with physical access to the host.
 
-**Residual risk:** losing both keys and the recovery codes requires host access
-and a manual database intervention. That is intentional.
+**Residual risk:** a reused or weak password can still be guessed if the rate
+limit is bypassed or the edge is exposed. A password manager and a unique
+password are required. Losing both the password and every passkey requires host
+access and a manual database intervention.
 
 ### 5.5 Ticket spam and queue flooding
 
@@ -236,7 +240,7 @@ consent; a relay or recording leaks content.
 
 **Controls:**
 
-- Starting a view requires a fresh passkey assertion; a stolen session alone
+- Starting a view requires a fresh password or passkey verification; a stolen session alone
   cannot start one.
 - The user must have a pending/active view session and explicitly click Share
   screen; the browser picker shows what will be captured.
@@ -360,7 +364,7 @@ offensive content, or mistaken for a production support channel.
 **Controls:**
 
 - Run the demo as a separate instance, hostname, database, and volume.
-- Keep the demo's admin plane passkey-protected; never reuse production
+- Keep the demo's admin plane login-protected; never reuse production
   credentials or fleet access.
 - Ticket and message rate limits, queue cap, and expiry.
 - A visible demo banner states that messages are visible to the operator and
@@ -399,6 +403,10 @@ These should become automated tests or checklist items.
 
 ### Authentication
 
+- [ ] Password bootstrap rejects short/mismatched passwords.
+- [ ] Password login rejects a wrong password and rate-limits repeated failures.
+- [ ] Password step-up older than five minutes cannot start a view.
+- [ ] Password hashes use Argon2id and never appear in logs or HTML.
 - [ ] Passkey registration rejects an invalid challenge, origin, or RP ID.
 - [ ] Passkey login rejects a replayed challenge and a wrong signature.
 - [ ] Step-up older than five minutes cannot start a session.
@@ -426,7 +434,7 @@ These should become automated tests or checklist items.
 
 ### View sessions
 
-- [ ] Starting a view without a fresh passkey assertion returns 403.
+- [ ] Starting a view without a fresh password or passkey step-up returns 403.
 - [ ] A user without a ticket cookie cannot join a view or open `/api/ws`.
 - [ ] A user cannot join another ticket's view session.
 - [ ] An admin WebSocket without a valid session is rejected.
