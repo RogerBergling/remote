@@ -149,6 +149,8 @@ func (s *Service) Status(secret string) (*store.Ticket, error) {
 }
 
 // Queue returns open tickets.
+// Queue returns open tickets only: waiting or claimed. Closed, expired, and
+// spam tickets never appear in the admin queue.
 func (s *Service) Queue() ([]store.Ticket, error) {
 	if err := s.store.ExpireTickets(time.Now().UTC()); err != nil {
 		return nil, err

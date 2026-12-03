@@ -151,4 +151,11 @@ func TestTicketChat(t *testing.T) {
 	if _, err := svc.AddUserMessage(secret, "closed"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("closed message err = %v", err)
 	}
+	queue, err := svc.Queue()
+	if err != nil {
+		t.Fatalf("queue after close: %v", err)
+	}
+	if len(queue) != 0 {
+		t.Fatalf("closed ticket visible in queue: %#v", queue)
+	}
 }

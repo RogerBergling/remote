@@ -316,8 +316,15 @@
     refreshing = true;
     try {
       const data = await api("/admin/api/queue");
-      renderQueue(data.tickets || []);
+      const tickets = data.tickets || [];
+      renderQueue(tickets);
       setError(dashboardError, "");
+      if (chatState && !tickets.some((ticket) => ticket.id === chatState.ticketId)) {
+        closeTicketChat();
+      }
+      if (viewState && viewState.ticket && !tickets.some((ticket) => ticket.id === viewState.ticket.id)) {
+        cleanupView("Ticket is no longer open", "The view was ended.");
+      }
     } catch (error) {
       if (error.status === 401) {
         queueRefreshQueued = false;
@@ -835,6 +842,10 @@
         method: "POST",
         body: "{}",
       });
+      if (chatState && chatState.ticketId === id) closeTicketChat();
+      if (viewState && viewState.ticket && viewState.ticket.id === id) {
+        cleanupView("Ticket closed", "The view was ended.");
+      }
       setMessage(dashboardMessage, "Ticket closed.");
       await refreshQueue();
     } catch (error) {
