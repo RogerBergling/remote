@@ -12,10 +12,10 @@ This is the operational guide. The architecture is in
 The published multi-arch image is:
 
 ```text
-ghcr.io/rogerbergling/remote:latest
-ghcr.io/rogerbergling/remote:main
-ghcr.io/rogerbergling/remote:sha-<commit>
-ghcr.io/rogerbergling/remote:v<tag>
+ghcr.io/rogerbergling/support:latest
+ghcr.io/rogerbergling/support:main
+ghcr.io/rogerbergling/support:sha-<commit>
+ghcr.io/rogerbergling/support:v<tag>
 ```
 
 `main` pushes publish `latest`, `main`, and `sha-<short>`. Version tags publish
@@ -26,11 +26,11 @@ If the package is private, authenticate before pulling:
 
 ```bash
 echo "$CR_PAT" | docker login ghcr.io -u YOUR_GITHUB_USERNAME --password-stdin
-docker pull ghcr.io/rogerbergling/remote:latest
+docker pull ghcr.io/rogerbergling/support:latest
 ```
 
 A personal access token needs `read:packages`. Make the package public once in
-**GitHub → Packages → remote → Package settings → Change visibility → Public**
+**GitHub → Packages → support → Package settings → Change visibility → Public**
 if anonymous pulls are required. A public repository does not automatically
 make its GHCR package public.
 
@@ -45,8 +45,8 @@ Pushing a tag such as `v0.2.0` also runs
 The support site links to the **latest** release:
 
 ```text
-https://github.com/RogerBergling/remote/releases/latest
-https://github.com/RogerBergling/remote/releases/latest/download/remote-agent-linux-amd64
+https://github.com/RogerBergling/support/releases/latest
+https://github.com/RogerBergling/support/releases/latest/download/remote-agent-linux-amd64
 ```
 
 That means a new client release does not require rebuilding or redeploying the

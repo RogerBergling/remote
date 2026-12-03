@@ -1,6 +1,6 @@
 services:
   remote:
-    image: ghcr.io/rogerbergling/remote:${IMAGE_TAG:-latest}
+    image: ghcr.io/rogerbergling/support:${IMAGE_TAG:-latest}
     env_file: .env
     environment:
       LISTEN_PUBLIC: 0.0.0.0:8080

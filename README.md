@@ -169,16 +169,16 @@ Full control and the agent's control channel are not implemented yet.
 Published from `main` to GHCR for `linux/amd64` and `linux/arm64`:
 
 ```text
-ghcr.io/rogerbergling/remote:latest
-ghcr.io/rogerbergling/remote:main
-ghcr.io/rogerbergling/remote:sha-<commit>
-ghcr.io/rogerbergling/remote:v<tag>
+ghcr.io/rogerbergling/support:latest
+ghcr.io/rogerbergling/support:main
+ghcr.io/rogerbergling/support:sha-<commit>
+ghcr.io/rogerbergling/support:v<tag>
 ```
 
 The workflow is [.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml).
 It publishes SBOM and provenance attestations. If the package is private,
 authenticate with a token that has `read:packages`, or make the package public
-under **Packages → remote → Package settings**.
+under **Packages → support → Package settings**.
 
 See [docs/deployment.md](docs/deployment.md) for the production Compose file,
 updates, backups, TURN, and the demo instance.
@@ -189,11 +189,11 @@ The public page has a **Remote client** card. It links to the latest GitHub
 release, so a new agent build does not require rebuilding the container:
 
 ```text
-https://github.com/RogerBergling/remote/releases/latest
-https://github.com/RogerBergling/remote/releases/latest/download/remote-agent-linux-amd64
-https://github.com/RogerBergling/remote/releases/latest/download/remote-agent-linux-arm64
-https://github.com/RogerBergling/remote/releases/latest/download/remote-agent-windows-amd64.exe
-https://github.com/RogerBergling/remote/releases/latest/download/SHA256SUMS
+https://github.com/RogerBergling/support/releases/latest
+https://github.com/RogerBergling/support/releases/latest/download/remote-agent-linux-amd64
+https://github.com/RogerBergling/support/releases/latest/download/remote-agent-linux-arm64
+https://github.com/RogerBergling/support/releases/latest/download/remote-agent-windows-amd64.exe
+https://github.com/RogerBergling/support/releases/latest/download/SHA256SUMS
 ```
 
 The agent is a **Phase 3 preview**. Support View needs no client; the agent's
@@ -357,7 +357,7 @@ docker compose up -d --build
 Published image:
 
 ```bash
-docker pull ghcr.io/rogerbergling/remote:latest
+docker pull ghcr.io/rogerbergling/support:latest
 ```
 
 Production Compose using the image:

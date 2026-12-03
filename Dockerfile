@@ -31,7 +31,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 
 LABEL org.opencontainers.image.title="remote" \
       org.opencontainers.image.description="Self-hosted remote support broker" \
-      org.opencontainers.image.source="https://github.com/RogerBergling/remote" \
+      org.opencontainers.image.source="https://github.com/RogerBergling/support" \
       org.opencontainers.image.licenses="TBD"
 
 COPY --from=build /out/remote /usr/local/bin/remote

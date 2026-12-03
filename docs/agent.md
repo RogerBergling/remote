@@ -17,7 +17,7 @@ not require rebuilding the container.
 
 ## Download
 
-- Latest release: https://github.com/RogerBergling/remote/releases/latest
+- Latest release: https://github.com/RogerBergling/support/releases/latest
 - Linux amd64: `remote-agent-linux-amd64`
 - Linux arm64: `remote-agent-linux-arm64`
 - Windows amd64: `remote-agent-windows-amd64.exe`

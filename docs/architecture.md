@@ -2,7 +2,7 @@
 
 **Status:** Phase 2 implemented · 2026-12-03  
 **Owner:** Roger Bergling  
-**Repository:** `github.com/RogerBergling/remote`  
+**Repository:** `github.com/RogerBergling/support`  
 **Public origin:** `https://remote.bergling.net`  
 **Admin plane:** `https://remote.bergling.net/admin`
 
