@@ -85,6 +85,32 @@ func TestQueue(t *testing.T) {
 	}
 }
 
+func TestSpamAndDelete(t *testing.T) {
+	svc := testService(t)
+	ticket, _, err := svc.Create("Spammer", "buy things", "ip")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err := svc.MarkSpam(ticket.ID, "admin-id"); err != nil {
+		t.Fatalf("spam: %v", err)
+	}
+	queue, _ := svc.Queue()
+	if len(queue) != 0 {
+		t.Fatalf("spam ticket still in queue: %#v", queue)
+	}
+
+	second, secondSecret, err := svc.Create("Alice", "real issue", "ip2")
+	if err != nil {
+		t.Fatalf("second create: %v", err)
+	}
+	if err := svc.Delete(second.ID, "admin-id"); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, err := svc.Status(secondSecret); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleted ticket status err = %v", err)
+	}
+}
+
 func TestTicketChat(t *testing.T) {
 	svc := testService(t)
 	ticket, secret, err := svc.Create("Alice", "Issue", "ip")

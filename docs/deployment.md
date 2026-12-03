@@ -34,6 +34,24 @@ A personal access token needs `read:packages`. Make the package public once in
 if anonymous pulls are required. A public repository does not automatically
 make its GHCR package public.
 
+## Agent releases
+
+Pushing a tag such as `v0.2.0` also runs
+[`release-agent.yml`](../.github/workflows/release-agent.yml). It builds
+`remote-agent-linux-amd64`, `remote-agent-linux-arm64`, and `SHA256SUMS`, then
+publishes them as a GitHub Release.
+
+The support site links to the **latest** release:
+
+```text
+https://github.com/RogerBergling/remote/releases/latest
+https://github.com/RogerBergling/remote/releases/latest/download/remote-agent-linux-amd64
+```
+
+That means a new client release does not require rebuilding or redeploying the
+container. The agent is still a Phase 3 preview; see
+[agent.md](agent.md).
+
 ---
 
 ## Production layout

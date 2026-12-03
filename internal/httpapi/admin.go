@@ -111,6 +111,44 @@ func (s *Server) handleClose(w http.ResponseWriter, r *http.Request, sess *auth.
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func (s *Server) handleSpam(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "invalid", "Missing ticket ID.")
+		return
+	}
+	s.hub.EndTicket(id, "admin")
+	if err := s.tickets.MarkSpam(id, sess.Data.UserID); err != nil {
+		if errors.Is(err, tickets.ErrConflict) {
+			writeError(w, http.StatusConflict, "conflict", "The ticket is no longer open.")
+			return
+		}
+		s.logger.Error("mark ticket spam", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "Could not mark the ticket.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "invalid", "Missing ticket ID.")
+		return
+	}
+	s.hub.EndTicket(id, "admin")
+	if err := s.tickets.Delete(id, sess.Data.UserID); err != nil {
+		if errors.Is(err, tickets.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "not_found", "Ticket not found.")
+			return
+		}
+		s.logger.Error("delete ticket", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "Could not delete the ticket.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 func (s *Server) handlePasskeys(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
 	records, err := s.store.CredentialsByUser(sess.Data.UserID)
 	if err != nil {

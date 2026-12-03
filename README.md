@@ -164,6 +164,22 @@ under **Packages → remote → Package settings**.
 See [docs/deployment.md](docs/deployment.md) for the production Compose file,
 updates, backups, TURN, and the demo instance.
 
+## Remote client
+
+The public page has a **Remote client** card. It links to the latest GitHub
+release, so a new agent build does not require rebuilding the container:
+
+```text
+https://github.com/RogerBergling/remote/releases/latest
+https://github.com/RogerBergling/remote/releases/latest/download/remote-agent-linux-amd64
+https://github.com/RogerBergling/remote/releases/latest/download/remote-agent-linux-arm64
+https://github.com/RogerBergling/remote/releases/latest/download/SHA256SUMS
+```
+
+The agent is a **Phase 3 preview**. Support View needs no client; the agent's
+enrollment, outbound tunnel, and full-control paths are not implemented yet.
+See [docs/agent.md](docs/agent.md).
+
 ---
 
 ## Run it
@@ -384,8 +400,8 @@ compose.yaml
 compose.prod.yaml
 Dockerfile
 .env.example
-docs/                       architecture, threat model, deployment
-.github/workflows/          CI + GHCR publish (exists)
+docs/                       architecture, threat model, deployment, agent
+.github/workflows/          CI, GHCR publish, agent release (exists)
 ```
 
 ---
@@ -404,6 +420,8 @@ docs/                       architecture, threat model, deployment
   fresh password or passkey step-up.
 - WebRTC media is DTLS-SRTP encrypted. TURN relays ciphertext; it does not
   decode the screen.
+- Ticket and chat text is rendered with `textContent`; CI rejects unsafe DOM
+  sinks such as `innerHTML` and `eval`.
 - TURN credentials are short-lived HMAC credentials, not a static password.
 - Ticket chat is persisted in SQLite, rate-limited, and rendered as text, never
   HTML.

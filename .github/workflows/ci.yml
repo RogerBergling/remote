@@ -31,6 +31,14 @@ jobs:
       - name: vet
         run: go vet ./...
 
+      - name: check unsafe DOM sinks
+        run: |
+          if grep -RInE 'innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function' \
+              web internal --include='*.js' --include='*.html'; then
+            echo "Unsafe DOM sink found; render user content with textContent."
+            exit 1
+          fi
+
       - name: test
         run: go test ./...
 

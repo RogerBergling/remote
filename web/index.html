@@ -18,7 +18,10 @@
         <span class="brand-mark" aria-hidden="true">R</span>
         <span class="brand-name">Remote</span>
       </div>
-      <span class="badge">Self-hosted support</span>
+      <div class="header-actions">
+        <a class="header-link" href="#client">Remote client</a>
+        <span class="badge">Self-hosted support</span>
+      </div>
     </div>
   </header>
 
@@ -68,6 +71,7 @@
       <p id="status-meta" class="meta"></p>
       <div class="button-row">
         <button id="close-ticket" class="button button-secondary" type="button">Cancel ticket</button>
+        <button id="new-ticket" class="button button-secondary" type="button" hidden>Create another ticket</button>
       </div>
       <p id="status-error" class="form-error" role="alert" hidden></p>
     </section>
@@ -100,6 +104,31 @@
         <button class="button" type="submit">Send</button>
       </form>
       <p id="chat-error" class="form-error" role="alert" hidden></p>
+    </section>
+
+    <section id="client" class="card client-card">
+      <p class="card-kicker">Remote client</p>
+      <h2>Linux agent</h2>
+      <p class="muted">
+        Support View needs no install. Full control uses the Linux agent, which
+        dials out to this service and never opens an inbound port.
+      </p>
+      <div class="button-row">
+        <a class="button" href="https://github.com/RogerBergling/remote/releases/latest">Latest release</a>
+        <a class="button button-secondary"
+           href="https://github.com/RogerBergling/remote/releases/latest/download/remote-agent-linux-amd64">Linux amd64</a>
+        <a class="button button-secondary"
+           href="https://github.com/RogerBergling/remote/releases/latest/download/remote-agent-linux-arm64">Linux arm64</a>
+      </div>
+      <p class="meta">
+        <a href="https://github.com/RogerBergling/remote/releases/latest/download/SHA256SUMS">SHA256SUMS</a>
+        · <a href="https://github.com/RogerBergling/remote/blob/main/docs/agent.md">Agent notes</a>
+      </p>
+      <p class="muted">
+        Agent preview: enrollment and tunnels are Phase 3. Support View is fully
+        functional without it. The links always point at the latest GitHub
+        release, so this container does not need rebuilding for a new client.
+      </p>
     </section>
 
     <section class="grid" aria-label="Support lanes">

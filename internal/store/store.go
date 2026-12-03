@@ -769,6 +769,29 @@ func (s *Store) CloseTicket(id string, at time.Time) (bool, error) {
 	return n == 1, nil
 }
 
+// MarkTicketSpam removes a ticket from the queue without deleting its history.
+func (s *Store) MarkTicketSpam(id string, at time.Time) (bool, error) {
+	res, err := s.db.Exec(
+		`UPDATE ticket SET status = 'spam', closed_at = ?
+		 WHERE id = ? AND status IN ('waiting','claimed')`, at.Unix(), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
+// DeleteTicket permanently deletes a ticket and its messages/sessions via the
+// foreign-key cascade.
+func (s *Store) DeleteTicket(id string) (bool, error) {
+	res, err := s.db.Exec(`DELETE FROM ticket WHERE id = ?`, id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
 // CreateViewSession inserts a pending view session. The partial unique index
 // prevents two live sessions for one ticket.
 func (s *Store) CreateViewSession(v ViewSession) error {

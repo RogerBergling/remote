@@ -12,6 +12,7 @@
   const statusDetail = el("status-detail");
   const statusMeta = el("status-meta");
   const closeButton = el("close-ticket");
+  const newTicketButton = el("new-ticket");
 
   const viewSection = el("view-section");
   const viewTitle = el("view-title");
@@ -171,6 +172,7 @@
   function renderTicket(ticket) {
     ticketRef.textContent = ticket.reference;
     closeButton.hidden = ticket.status !== "waiting" && ticket.status !== "claimed";
+    newTicketButton.hidden = !["closed", "expired", "spam"].includes(ticket.status);
 
     switch (ticket.status) {
       case "waiting":
@@ -184,6 +186,10 @@
       case "closed":
         statusTitle.textContent = "Ticket closed";
         statusDetail.textContent = "This support request is closed. You can create a new one if you still need help.";
+        break;
+      case "spam":
+        statusTitle.textContent = "Ticket closed";
+        statusDetail.textContent = "This support request is no longer available.";
         break;
       case "expired":
         statusTitle.textContent = "Ticket expired";
@@ -526,6 +532,19 @@
     } finally {
       closeButton.disabled = false;
     }
+  });
+
+  newTicketButton.addEventListener("click", () => {
+    stopChatPolling();
+    stopSharing(false);
+    if (timer) clearInterval(timer);
+    timer = null;
+    currentTicketRef = "";
+    show(statusSection, false);
+    show(chatSection, false);
+    show(viewSection, false);
+    show(requestSection, true);
+    setError(formError, "");
   });
 
   shareButton.addEventListener("click", startSharing);

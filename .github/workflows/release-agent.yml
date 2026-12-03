@@ -1,0 +1,44 @@
+name: Release agent
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache: true
+
+      - name: Build Linux agent binaries
+        run: |
+          mkdir -p dist
+          build_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+              go build -trimpath \
+                -ldflags "-s -w \
+                  -X github.com/RogerBergling/remote/internal/version.Version=${GITHUB_REF_NAME} \
+                  -X github.com/RogerBergling/remote/internal/version.Commit=${GITHUB_SHA} \
+                  -X github.com/RogerBergling/remote/internal/version.BuildDate=${build_date}" \
+                -o "dist/remote-agent-linux-${arch}" ./cmd/agent
+          done
+          cd dist
+          sha256sum remote-agent-linux-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "Remote $GITHUB_REF_NAME" \
+            --notes "Linux agent preview for $GITHUB_REF_NAME. Support View does not need the agent. Enrollment, tunnels, and full control are Phase 3 and are not functional in this build. Verify SHA256SUMS before running."

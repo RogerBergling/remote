@@ -595,6 +595,10 @@ These are non-negotiable; tests should assert them.
 - Pinned image digests; migrations run on startup with a lock.
 - Agent updates are signed; the server exposes a manifest, not binaries from
   the public origin.
+- GitHub Releases publish `remote-agent-linux-amd64`, `remote-agent-linux-arm64`,
+  and `SHA256SUMS` on every `v*` tag. The support page links to
+  `/releases/latest/download/...`, so client releases do not rebuild the
+  container.
 - Rollback: keep the previous image and a database backup before migration.
 
 ### 12.5 Firewall

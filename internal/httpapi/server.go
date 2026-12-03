@@ -124,6 +124,8 @@ func (s *Server) adminMux() *http.ServeMux {
 	mux.HandleFunc("GET /admin/api/queue", s.withAdmin(s.handleQueue))
 	mux.HandleFunc("POST /admin/api/tickets/{id}/claim", s.withAdmin(s.handleClaim))
 	mux.HandleFunc("POST /admin/api/tickets/{id}/close", s.withAdmin(s.handleClose))
+	mux.HandleFunc("POST /admin/api/tickets/{id}/spam", s.withAdmin(s.handleSpam))
+	mux.HandleFunc("POST /admin/api/tickets/{id}/delete", s.withAdmin(s.handleDelete))
 	mux.HandleFunc("POST /admin/api/tickets/{id}/view", s.withAdmin(s.handleViewStart))
 	mux.HandleFunc("GET /admin/api/tickets/{id}/messages", s.withAdmin(s.handleAdminMessages))
 	mux.HandleFunc("POST /admin/api/tickets/{id}/messages", s.withAdmin(s.handleAdminMessageSend))

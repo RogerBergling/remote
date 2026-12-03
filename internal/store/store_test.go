@@ -202,6 +202,53 @@ func TestTicketLifecycle(t *testing.T) {
 	}
 }
 
+func TestSpamAndDeleteTicket(t *testing.T) {
+	st := openTestStore(t)
+	now := time.Now().UTC()
+	ticket := Ticket{
+		ID:          "ticket-spam",
+		PublicRef:   "R-SPAM01",
+		DisplayName: "Spammer",
+		Issue:       "buy things",
+		Status:      "waiting",
+		CreatedAt:   now,
+		ExpiresAt:   now.Add(time.Hour),
+	}
+	if err := st.CreateTicketWithSecret(ticket, HashToken("secret")); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	ok, err := st.MarkTicketSpam(ticket.ID, now)
+	if err != nil || !ok {
+		t.Fatalf("spam = %v, %v", ok, err)
+	}
+	got, _ := st.TicketByID(ticket.ID)
+	if got.Status != "spam" {
+		t.Fatalf("status = %q", got.Status)
+	}
+
+	deleteTicket := ticket
+	deleteTicket.ID = "ticket-delete"
+	deleteTicket.PublicRef = "R-DEL001"
+	if err := st.CreateTicketWithSecret(deleteTicket, HashToken("secret2")); err != nil {
+		t.Fatalf("create delete ticket: %v", err)
+	}
+	if err := st.AddTicketMessage(TicketMessage{
+		ID: "m1", TicketID: deleteTicket.ID, Sender: "user", Body: "hi", CreatedAt: now,
+	}); err != nil {
+		t.Fatalf("message: %v", err)
+	}
+	ok, err = st.DeleteTicket(deleteTicket.ID)
+	if err != nil || !ok {
+		t.Fatalf("delete = %v, %v", ok, err)
+	}
+	if _, err := st.TicketByID(deleteTicket.ID); err != ErrNotFound {
+		t.Fatalf("deleted ticket = %v", err)
+	}
+	if messages, err := st.TicketMessages(deleteTicket.ID, time.Time{}); err != nil || len(messages) != 0 {
+		t.Fatalf("cascade messages = %#v, %v", messages, err)
+	}
+}
+
 func TestExpireTickets(t *testing.T) {
 	st := openTestStore(t)
 	now := time.Now().UTC()

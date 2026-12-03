@@ -450,6 +450,7 @@ These should become automated tests or checklist items.
 - [ ] A closed/expired ticket rejects new messages.
 - [ ] Per-ticket message rate limiting works.
 - [ ] Message bodies are length-limited and rendered as text.
+- [ ] CI rejects unsafe DOM sinks (`innerHTML`, `eval`, `document.write`).
 - [ ] Demo mode exposes only the banner flag and support name via `/api/meta`.
 - [ ] Demo mode is a separate instance/database with no production secrets.
 

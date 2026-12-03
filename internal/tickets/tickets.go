@@ -186,6 +186,34 @@ func (s *Service) Close(ticketID, actorType, actorID string) error {
 	return nil
 }
 
+// MarkSpam hides a ticket from the queue and marks it as spam.
+func (s *Service) MarkSpam(ticketID, adminID string) error {
+	now := time.Now().UTC()
+	ok, err := s.store.MarkTicketSpam(ticketID, now)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrConflict
+	}
+	_ = s.store.TicketEvent(ticketID, "spam", "admin", adminID, now, nil)
+	_ = s.store.Audit("admin", adminID, "ticket.spam", "ticket", ticketID, "", nil)
+	return nil
+}
+
+// Delete permanently deletes a ticket.
+func (s *Service) Delete(ticketID, adminID string) error {
+	ok, err := s.store.DeleteTicket(ticketID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotFound
+	}
+	_ = s.store.Audit("admin", adminID, "ticket.deleted", "ticket", ticketID, "", nil)
+	return nil
+}
+
 // AddUserMessage appends a chat message from the ticket holder.
 func (s *Service) AddUserMessage(secret, body string) (*store.TicketMessage, error) {
 	ticket, err := s.Status(secret)

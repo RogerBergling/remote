@@ -149,6 +149,33 @@ a:hover {
   font-size: 1.05rem;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.header-link {
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.header-link:hover {
+  color: var(--accent);
+}
+
+.client-card {
+  margin-top: 2.5rem;
+}
+
+@media (max-width: 560px) {
+  .header-link {
+    display: none;
+  }
+}
+
 .badge {
   display: inline-flex;
   align-items: center;

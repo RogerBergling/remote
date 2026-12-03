@@ -723,6 +723,20 @@
         chat.textContent = "Chat";
         chat.addEventListener("click", () => openTicketChat(ticket));
         actions.append(chat);
+
+        const spam = document.createElement("button");
+        spam.type = "button";
+        spam.className = "button button-secondary";
+        spam.textContent = "Spam";
+        spam.addEventListener("click", () => markSpam(ticket.id, spam));
+        actions.append(spam);
+
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "button button-secondary";
+        remove.textContent = "Delete";
+        remove.addEventListener("click", () => deleteTicket(ticket.id, remove));
+        actions.append(remove);
       }
 
       if (ticket.status === "waiting") {
@@ -781,6 +795,50 @@
         body: "{}",
       });
       setMessage(dashboardMessage, "Ticket closed.");
+      await refreshQueue();
+    } catch (error) {
+      setError(dashboardError, error.message);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function markSpam(id, button) {
+    if (!window.confirm("Mark this ticket as spam and remove it from the queue?")) return;
+    button.disabled = true;
+    setError(dashboardError, "");
+    try {
+      await api(`/admin/api/tickets/${encodeURIComponent(id)}/spam`, {
+        method: "POST",
+        body: "{}",
+      });
+      if (viewState && viewState.ticket && viewState.ticket.id === id) {
+        cleanupView("Ticket marked spam", "The view was ended.");
+      }
+      if (chatState && chatState.ticketId === id) closeTicketChat();
+      setMessage(dashboardMessage, "Ticket marked as spam.");
+      await refreshQueue();
+    } catch (error) {
+      setError(dashboardError, error.message);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function deleteTicket(id, button) {
+    if (!window.confirm("Delete this ticket, its chat, and its view history permanently?")) return;
+    button.disabled = true;
+    setError(dashboardError, "");
+    try {
+      await api(`/admin/api/tickets/${encodeURIComponent(id)}/delete`, {
+        method: "POST",
+        body: "{}",
+      });
+      if (viewState && viewState.ticket && viewState.ticket.id === id) {
+        cleanupView("Ticket deleted", "The view was ended.");
+      }
+      if (chatState && chatState.ticketId === id) closeTicketChat();
+      setMessage(dashboardMessage, "Ticket deleted.");
       await refreshQueue();
     } catch (error) {
       setError(dashboardError, error.message);
