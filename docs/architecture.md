@@ -19,7 +19,7 @@ the user consents. Two session lanes exist:
 | Lane | User software | What the admin gets |
 | --- | --- | --- |
 | **Support View** | None. A normal browser. | View-only screen share, chat. |
-| **Support Control** | The custom Linux agent. | Full keyboard/mouse control or SSH/VNC/RDP through the agent. |
+| **Support Control** | The custom Linux/Windows agent. | Full keyboard/mouse control or SSH/VNC/RDP through the agent. |
 
 The public site is also the control plane for the administrator's own machines.
 Those machines run the same agent outbound-only; no inbound ports are opened.
@@ -423,11 +423,12 @@ User browser ──HTTPS/WSS──> public app ──signaling──> admin brow
 
 ---
 
-## 9. Support Control (Linux agent)
+## 9. Support Control (Linux/Windows agent)
 
 ### 9.1 Agent properties
 
-- Single static binary, `linux/amd64` and `linux/arm64`.
+- Single static binary, `linux/amd64`, `linux/arm64`, `windows/amd64`, and
+  `windows/arm64` release builds.
 - No package, installer, root, or inbound port required.
 - Runs from any directory; optional `systemd --user` unit for unattended start.
 - Config at `~/.config/remote/agent.json` (mode `0600`); state at
@@ -597,8 +598,8 @@ These are non-negotiable; tests should assert them.
 - Pinned image digests; migrations run on startup with a lock.
 - Agent updates are signed; the server exposes a manifest, not binaries from
   the public origin.
-- GitHub Releases publish `remote-agent-linux-amd64`, `remote-agent-linux-arm64`,
-  and `SHA256SUMS` on every `v*` tag. The support page links to
+- GitHub Releases publish Linux and Windows agent binaries plus `SHA256SUMS` on
+  every `v*` tag. The support page links to
   `/releases/latest/download/...`, so client releases do not rebuild the
   container.
 - Rollback: keep the previous image and a database backup before migration.

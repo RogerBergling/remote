@@ -4,8 +4,9 @@
 into the broker.**
 
 **Status:** Phase 2 · 2026-12-03 · password admin login with optional passkeys,
-tickets, queue, audit, view-only WebRTC, ticket chat, TURN, and a public demo
-mode are implemented. The Linux agent is next.
+tickets, queue, audit, view-only WebRTC, ticket chat, TURN, public demo mode,
+and Linux/Windows agent preview downloads are implemented. The full-control
+agent is next.
 
 Remote is a self-hosted support portal at `https://remote.bergling.net`. A user
 opens the site, creates a support ticket, and waits. The single administrator
@@ -17,11 +18,27 @@ There are two lanes:
 | Lane | User software | What the admin gets |
 | --- | --- | --- |
 | **Support View** | None. A normal browser. | View-only screen share, chat. |
-| **Support Control** | A custom Linux agent. | SSH/VNC access now; native capture/input later. |
+| **Support Control** | A custom Linux/Windows agent (preview). | SSH/VNC access now; native capture/input later. |
 
 The same agent connects the administrator's own machines outbound to the
 broker. No machine accepts an inbound connection from the internet, and the
 broker itself is never a remote-control target.
+
+---
+
+## Screenshots
+
+| Public support page | Admin queue and chat |
+| --- | --- |
+| ![Public support page](docs/screenshots/public.png) | ![Admin queue and chat](docs/screenshots/admin.png) |
+
+| Remote client downloads |
+| --- |
+| ![Linux and Windows remote client downloads](docs/screenshots/client.png) |
+
+All screenshots are from the running app with a test ticket. They show the
+current Phase 2 UI, including Windows agent downloads and ticket spam/delete
+actions.
 
 ---
 
@@ -88,8 +105,8 @@ hostname remains an option but is not required.
 - HAProxy example for one origin with `/admin` path routing.
 
 WebRTC screen sharing, chat, and TURN credential issuance are now implemented
-too; see [Phase 2 implemented](#phase-2-implemented). The Linux agent and full
-control are not.
+too; see [Phase 2 implemented](#phase-2-implemented). Full control and the
+agent's enrollment/tunnel path are not.
 
 ---
 
@@ -109,7 +126,7 @@ control are not.
 - Either side can end the view; disconnects and ticket closure end it too.
 - Session state is stored in SQLite and audited.
 
-The Linux agent, full control, and recording are not implemented yet.
+Full control and the agent's control channel are not implemented yet.
 
 ---
 
@@ -120,8 +137,8 @@ The Linux agent, full control, and recording are not implemented yet.
   queue, and claims a ticket.
 - The user explicitly consents to share a screen, window, or tab. The admin
   gets a view-only WebRTC stream and chat.
-- Full control uses the Linux agent: outbound-only, Ed25519 device identity,
-  signed updates, explicit capabilities, visible consent.
+- Full control uses the Linux/Windows agent: outbound-only, Ed25519 device
+  identity, signed updates, explicit capabilities, visible consent.
 - The admin's own Linux machines enroll once and appear in the device list. No
   port forwarding, no inbound firewall rules.
 - Every auth event, ticket transition, session start/end, and agent enrollment
@@ -141,7 +158,8 @@ The Linux agent, full control, and recording are not implemented yet.
 - It does not provide recovery codes or an automated break-glass path. The
   password or a second passkey is the fallback.
 - It does not record sessions.
-- It will not support Windows/macOS agents in v1.
+- It will not support macOS agents in v1. Windows is published as a preview
+  binary while the control channel is still Phase 3.
 - It will not support mobile-browser screen capture in v1.
 
 ---
@@ -174,6 +192,7 @@ release, so a new agent build does not require rebuilding the container:
 https://github.com/RogerBergling/remote/releases/latest
 https://github.com/RogerBergling/remote/releases/latest/download/remote-agent-linux-amd64
 https://github.com/RogerBergling/remote/releases/latest/download/remote-agent-linux-arm64
+https://github.com/RogerBergling/remote/releases/latest/download/remote-agent-windows-amd64.exe
 https://github.com/RogerBergling/remote/releases/latest/download/SHA256SUMS
 ```
 
@@ -377,7 +396,7 @@ source-IP ACL for internal-only admin access.
 
 Phase 2 now includes SQLite, password/passkey login, step-up, tickets, the
 queue, audit events, view-only WebRTC, chat, and TURN credential issuance. The
-Linux agent is the next implementation phase.
+full-control agent is the next implementation phase.
 
 ---
 
@@ -385,7 +404,7 @@ Linux agent is the next implementation phase.
 
 ```text
 cmd/remote/                 server entrypoint (exists)
-cmd/agent/                  Linux agent CLI (exists, Phase 3 network)
+cmd/agent/                  Linux/Windows agent CLI (exists, Phase 3 network)
 internal/auth/              WebAuthn, sessions, step-up, recovery (exists)
 internal/tickets/           ticket state machine, expiry, rate limits (exists)
 internal/view/              WebRTC signaling, consent, chat hub (exists)

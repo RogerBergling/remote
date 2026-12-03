@@ -38,8 +38,9 @@ make its GHCR package public.
 
 Pushing a tag such as `v0.2.0` also runs
 [`release-agent.yml`](../.github/workflows/release-agent.yml). It builds
-`remote-agent-linux-amd64`, `remote-agent-linux-arm64`, and `SHA256SUMS`, then
-publishes them as a GitHub Release.
+`remote-agent-linux-amd64`, `remote-agent-linux-arm64`,
+`remote-agent-windows-amd64.exe`, `remote-agent-windows-arm64.exe`, and
+`SHA256SUMS`, then publishes them as a GitHub Release.
 
 The support site links to the **latest** release:
 
