@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/RogerBergling/remote/internal/notify"
 	"github.com/RogerBergling/remote/internal/store"
 	"github.com/RogerBergling/remote/internal/tickets"
 )
@@ -51,6 +52,12 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setTicketCookie(w, secret)
+	s.notifier.NotifyTicket(notify.Ticket{
+		Reference:   ticket.PublicRef,
+		DisplayName: ticket.DisplayName,
+		Issue:       ticket.Issue,
+		CreatedAt:   ticket.CreatedAt,
+	})
 	writeJSON(w, http.StatusCreated, toTicketView(ticket))
 }
 

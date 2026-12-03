@@ -99,7 +99,21 @@ LISTEN_ADMIN=127.0.0.1:8081
 LISTEN_HEALTH=127.0.0.1:8082
 SESSION_KEY=<openssl rand -base64 48>
 TICKET_HMAC_KEY=<different openssl rand -base64 48>
+SMTP_HOST=mail.bergling.net
+SMTP_PORT=25
+SMTP_FROM=remote@bergling.net
+SMTP_TO=admin@bergling.net
+SMTP_USERNAME=
+SMTP_PASSWORD=
 ```
+
+`SMTP_HOST` empty disables new-ticket email. Port 25 is the default.
+STARTTLS is used when the relay advertises it; username/password are optional.
+The Compose files pass these variables through, so no image rebuild is needed.
+The email includes the ticket reference, name, issue text, and admin URL.
+Ticket creation never waits for SMTP; failures are logged. Use a hostname or IP
+reachable from inside the container; `localhost` points at the container, not
+the Docker host.
 
 WebAuthn requires HTTPS or `localhost`. A plain HTTP admin origin on a
 non-localhost hostname is rejected at startup. Backend ports may use plain HTTP

@@ -189,6 +189,48 @@ func TestLoadRejectsDuplicateListenAddresses(t *testing.T) {
 	}
 }
 
+func TestLoadSMTPConfig(t *testing.T) {
+	baseEnv(t)
+	t.Setenv("SMTP_HOST", "mail.example.net")
+	t.Setenv("SMTP_PORT", "25")
+	t.Setenv("SMTP_FROM", "Remote <remote@example.net>")
+	t.Setenv("SMTP_TO", "admin@example.net")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.SMTPHost != "mail.example.net" || cfg.SMTPPort != 25 {
+		t.Fatalf("SMTP host/port = %q/%d", cfg.SMTPHost, cfg.SMTPPort)
+	}
+	if cfg.SMTPFrom != "remote@example.net" || cfg.SMTPTo != "admin@example.net" {
+		t.Fatalf("SMTP from/to = %q/%q", cfg.SMTPFrom, cfg.SMTPTo)
+	}
+}
+
+func TestLoadRejectsIncompleteSMTP(t *testing.T) {
+	baseEnv(t)
+	t.Setenv("SMTP_HOST", "mail.example.net")
+	t.Setenv("SMTP_FROM", "remote@example.net")
+	// SMTP_TO intentionally missing.
+
+	if _, err := Load(); err == nil {
+		t.Fatal("expected SMTP_TO to be required")
+	}
+}
+
+func TestLoadRejectsHalfSMTPAuth(t *testing.T) {
+	baseEnv(t)
+	t.Setenv("SMTP_HOST", "mail.example.net")
+	t.Setenv("SMTP_FROM", "remote@example.net")
+	t.Setenv("SMTP_TO", "admin@example.net")
+	t.Setenv("SMTP_USERNAME", "user")
+
+	if _, err := Load(); err == nil {
+		t.Fatal("expected half-configured SMTP auth to be rejected")
+	}
+}
+
 func TestLoadTURNConfig(t *testing.T) {
 	baseEnv(t)
 	t.Setenv("STUN_URLS", "stun:turn.example.net:3478")

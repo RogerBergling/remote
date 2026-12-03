@@ -92,6 +92,7 @@ func run() error {
 	}
 
 	api := httpapi.New(cfg, logger, st, authSvc, ticketSvc)
+	defer api.Close()
 
 	servers := []*http.Server{
 		{

@@ -571,6 +571,8 @@ These are non-negotiable; tests should assert them.
   token, optional private-CA key.
 - `PUBLIC_ORIGIN`, `ADMIN_ORIGINS`, `WEBAUTHN_RP_IDS`, `AGENT_ORIGIN`.
 - WebRTC: `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_FORCE_RELAY`.
+- Email: `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_TO`,
+  `SMTP_USERNAME`, `SMTP_PASSWORD`. Empty `SMTP_HOST` disables notifications.
 - Demo: `DEMO_MODE`, `SUPPORT_NAME`.
 - Test-only: `ALLOW_INSECURE_ADMIN_ORIGIN`; the server starts on a plain-HTTP
   admin origin, but passkeys do not work in the browser. Password login still

@@ -378,6 +378,26 @@ offensive content, or mistaken for a production support channel.
 **Residual risk:** a public demo is still a public chat service. The operator
 must monitor it and remove content; the app cannot judge content.
 
+### 5.16 Ticket email leakage
+
+**Attack:** ticket content is sent to an unintended recipient, logged, or sent
+in clear text over port 25.
+
+**Controls:**
+
+- `SMTP_HOST` empty disables email entirely.
+- `SMTP_TO` and `SMTP_FROM` are validated addresses.
+- The email contains the reference, name, issue, and admin URL; no passwords,
+  session tokens, or passkey data.
+- STARTTLS is used when the relay advertises it. Prefer an internal relay on a
+  private network for port 25.
+- SMTP credentials are optional and never logged.
+- Email failure does not block ticket creation; the ticket remains in the queue.
+
+**Residual risk:** port 25 is often plaintext. Anyone who can observe that hop
+can read the ticket content. Use a trusted internal relay or a TLS-capable
+submission service if that matters.
+
 ---
 
 ## 6. Privacy
@@ -466,6 +486,8 @@ These should become automated tests or checklist items.
       `no-new-privileges`, no Docker socket.
 - [ ] Secrets are absent from logs, HTML, and image layers.
 - [ ] `/healthz` is not publicly routable.
+- [ ] New-ticket email works with SMTP_HOST/SMTP_TO configured.
+- [ ] Ticket creation still works when SMTP is disabled or unreachable.
 
 ---
 

@@ -21,6 +21,7 @@ import (
 
 	"github.com/RogerBergling/remote/internal/auth"
 	"github.com/RogerBergling/remote/internal/config"
+	"github.com/RogerBergling/remote/internal/notify"
 	"github.com/RogerBergling/remote/internal/store"
 	"github.com/RogerBergling/remote/internal/tickets"
 	"github.com/RogerBergling/remote/internal/version"
@@ -30,12 +31,13 @@ import (
 
 // Server holds the public and admin handlers and their dependencies.
 type Server struct {
-	cfg     *config.Config
-	logger  *slog.Logger
-	store   *store.Store
-	auth    *auth.Service
-	tickets *tickets.Service
-	hub     *view.Hub
+	cfg      *config.Config
+	logger   *slog.Logger
+	store    *store.Store
+	auth     *auth.Service
+	tickets  *tickets.Service
+	hub      *view.Hub
+	notifier *notify.Notifier
 
 	public http.Handler
 	admin  http.Handler
@@ -51,12 +53,21 @@ func New(cfg *config.Config, logger *slog.Logger, st *store.Store, authSvc *auth
 		logger = slog.Default()
 	}
 	s := &Server{
-		cfg:          cfg,
-		logger:       logger,
-		store:        st,
-		auth:         authSvc,
-		tickets:      ticketSvc,
-		hub:          view.New(st, logger),
+		cfg:     cfg,
+		logger:  logger,
+		store:   st,
+		auth:    authSvc,
+		tickets: ticketSvc,
+		hub:     view.New(st, logger),
+		notifier: notify.New(notify.Config{
+			Host:     cfg.SMTPHost,
+			Port:     cfg.SMTPPort,
+			From:     cfg.SMTPFrom,
+			To:       cfg.SMTPTo,
+			Username: cfg.SMTPUsername,
+			Password: cfg.SMTPPassword,
+			AdminURL: cfg.PublicOrigin + "/admin",
+		}, logger),
 		publicSecure: strings.HasPrefix(cfg.PublicOrigin, "https://"),
 		adminSecure:  strings.HasPrefix(cfg.AdminOrigins[0], "https://"),
 	}
@@ -74,6 +85,9 @@ func (s *Server) AdminHandler() http.Handler { return s.admin }
 
 // HealthHandler returns the private health handler.
 func (s *Server) HealthHandler() http.Handler { return s.health }
+
+// Close stops the email worker after draining queued notifications.
+func (s *Server) Close() { s.notifier.Close() }
 
 func (s *Server) publicMux() *http.ServeMux {
 	mux := http.NewServeMux()

@@ -7,8 +7,8 @@ into the broker.**
 
 **Status:** Phase 2 · 2026-12-03 · password admin login with optional passkeys,
 tickets, queue, audit, view-only WebRTC, ticket chat, TURN, public demo mode,
-and Linux/Windows agent preview downloads are implemented. The full-control
-agent is next.
+new-ticket SMTP email, and Linux/Windows agent preview downloads are
+implemented. The full-control agent is next.
 
 Remote is a self-hosted support portal at `https://remote.bergling.net`. A user
 opens the site, creates a support ticket, and waits. The single administrator
@@ -124,6 +124,8 @@ agent's enrollment/tunnel path are not.
 - Ticket chat is persistent: the user and admin can message before, during, or
   without a screen view.
 - Demo mode adds a public showcase banner and a configurable support name.
+- Optional new-ticket email notification over SMTP; ticket creation never waits
+  for the mail server.
 - TURN REST credentials are issued from `TURN_SECRET`; coturn verifies them.
 - Either side can end the view; disconnects and ticket closure end it too.
 - Session state is stored in SQLite and audited.
@@ -284,6 +286,28 @@ intervention.
 Tickets created on the public page appear in the admin queue. Claim and close
 them from the dashboard. Audit events are written to SQLite.
 
+### Email notifications
+
+Set these in `.env` to receive an email when a new ticket arrives:
+
+```env
+SMTP_HOST=mail.bergling.net
+SMTP_PORT=25
+SMTP_FROM=remote@bergling.net
+SMTP_TO=admin@bergling.net
+SMTP_USERNAME=
+SMTP_PASSWORD=
+```
+
+`SMTP_HOST` empty disables notifications. Port 25 is the default; STARTTLS is
+used if the server advertises it. Authentication is optional. The Compose files
+pass all SMTP variables through, so no container rebuild is needed.
+
+The email contains the reference, name, issue text, and admin URL. Ticket
+creation does not fail if SMTP is down; failures are logged and the queue keeps
+working. Use a hostname or IP reachable from inside the container; `localhost`
+would point at the container itself, not your host relay.
+
 ### Screen view flow
 
 1. The user creates a ticket.
@@ -395,6 +419,7 @@ TURN runs separately from the app container. See [deploy/turn](deploy/turn).
 | Database | SQLite WAL | Single self-hosted node; simple, reliable backups |
 | Edge | HAProxy or Caddy | Existing operational experience; TLS and SNI |
 | TURN | coturn | Proven WebRTC relay; TURN/TLS on 443 |
+| Email | SMTP, default port 25 | New-ticket notifications; optional auth/STARTTLS |
 | Optional gateway | Apache Guacamole/guacd | RDP/VNC/SSH in the browser without a custom codec |
 | Packaging | Docker Compose + GHCR | Same deployment style as the other projects |
 
@@ -416,6 +441,7 @@ cmd/agent/                  Linux/Windows agent CLI (exists, Phase 3 network)
 internal/auth/              WebAuthn, sessions, step-up, recovery (exists)
 internal/tickets/           ticket state machine, expiry, rate limits (exists)
 internal/view/              WebRTC signaling, consent, chat hub (exists)
+internal/notify/            new-ticket SMTP notifications (exists)
 internal/agentgw/           outbound agent gateway, device registry (Phase 3)
 internal/store/             SQLite schema and migrations (exists)
 internal/config/            environment and origin validation (exists)
@@ -451,6 +477,8 @@ docs/                       architecture, threat model, deployment, agent
 - Ticket and chat text is rendered with `textContent`; CI rejects unsafe DOM
   sinks such as `innerHTML` and `eval`.
 - TURN credentials are short-lived HMAC credentials, not a static password.
+- New-ticket email contains the ticket name and issue text; use a trusted SMTP
+  relay. Port 25 is plaintext unless the relay advertises STARTTLS.
 - Ticket chat is persisted in SQLite, rate-limited, and rendered as text, never
   HTML.
 - The user must choose a screen in the browser picker; no capture starts

@@ -9,6 +9,12 @@ services:
       LISTEN_ADMIN: 0.0.0.0:8081
       LISTEN_HEALTH: 0.0.0.0:8082
       DATABASE_PATH: /data/remote.db
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-25}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_TO: ${SMTP_TO:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     # Publish only on loopback; HAProxy terminates TLS and routes:
     #   /       -> 127.0.0.1:8080
     #   /admin  -> 127.0.0.1:8081

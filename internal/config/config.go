@@ -11,8 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/mail"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -35,6 +37,12 @@ type Config struct {
 	ForceRelay    bool
 	DemoMode      bool
 	SupportName   string
+	SMTPHost      string
+	SMTPPort      int
+	SMTPFrom      string
+	SMTPTo        string
+	SMTPUsername  string
+	SMTPPassword  string
 	// AllowInsecureAdminOrigin is a test-only escape hatch. It lets the server
 	// start with a plain-HTTP admin origin; browsers still refuse WebAuthn on
 	// that origin.
@@ -61,6 +69,12 @@ func Load() (*Config, error) {
 		ForceRelay:               envBool("TURN_FORCE_RELAY", false),
 		DemoMode:                 envBool("DEMO_MODE", false),
 		SupportName:              env("SUPPORT_NAME", "Support"),
+		SMTPHost:                 env("SMTP_HOST", ""),
+		SMTPPort:                 envInt("SMTP_PORT", 25),
+		SMTPFrom:                 env("SMTP_FROM", ""),
+		SMTPTo:                   env("SMTP_TO", ""),
+		SMTPUsername:             env("SMTP_USERNAME", ""),
+		SMTPPassword:             env("SMTP_PASSWORD", ""),
 		AllowInsecureAdminOrigin: envBool("ALLOW_INSECURE_ADMIN_ORIGIN", false),
 		LogLevel:                 strings.ToLower(env("LOG_LEVEL", "info")),
 	}
@@ -152,8 +166,40 @@ func Load() (*Config, error) {
 		cfg.Warnings = append(cfg.Warnings,
 			"DEMO_MODE is enabled: public visitors can create tickets, chat, and request screen views")
 	}
+	if err := validateSMTP(cfg); err != nil {
+		return nil, err
+	}
 
 	return cfg, nil
+}
+
+func validateSMTP(cfg *Config) error {
+	if cfg.SMTPHost == "" {
+		return nil
+	}
+	if cfg.SMTPPort < 1 || cfg.SMTPPort > 65535 {
+		return fmt.Errorf("SMTP_PORT must be 1-65535, got %d", cfg.SMTPPort)
+	}
+	if cfg.SMTPFrom == "" {
+		return errors.New("SMTP_FROM is required when SMTP_HOST is set")
+	}
+	if cfg.SMTPTo == "" {
+		return errors.New("SMTP_TO is required when SMTP_HOST is set")
+	}
+	from, err := mail.ParseAddress(cfg.SMTPFrom)
+	if err != nil {
+		return fmt.Errorf("SMTP_FROM: %w", err)
+	}
+	to, err := mail.ParseAddress(cfg.SMTPTo)
+	if err != nil {
+		return fmt.Errorf("SMTP_TO: %w", err)
+	}
+	cfg.SMTPFrom = from.Address
+	cfg.SMTPTo = to.Address
+	if (cfg.SMTPUsername == "") != (cfg.SMTPPassword == "") {
+		return errors.New("SMTP_USERNAME and SMTP_PASSWORD must both be set or both be empty")
+	}
+	return nil
 }
 
 func validateICEURLs(stunURLs, turnURLs []string) error {
@@ -337,4 +383,16 @@ func envBool(key string, fallback bool) bool {
 	default:
 		return fallback
 	}
+}
+
+func envInt(key string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return fallback
+	}
+	return value
 }
