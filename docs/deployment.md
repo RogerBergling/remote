@@ -300,7 +300,66 @@ sharing is real if a visitor chooses it.
 
 ---
 
-## 9. Operations checklist
+## 9. Troubleshooting
+
+### `Request origin is not allowed`
+
+The browser sends an `Origin` header. It must exactly match an entry in
+`ADMIN_ORIGINS` for admin actions, or `PUBLIC_ORIGIN` for public ticket/chat
+actions. Scheme, host, and port all matter; no trailing slash.
+
+Check the startup log:
+
+```text
+"origins","public":"http://localhost:8080","admin":["http://localhost:8081"]
+```
+
+Check the browser's request headers: **DevTools → Network → request → Headers →
+Origin**. Then align `.env`:
+
+```env
+# Direct HTTP test
+PUBLIC_ORIGIN=http://webbergling.internal:8022
+ADMIN_ORIGINS=http://webbergling.internal:8022
+WEBAUTHN_RP_IDS=webbergling.internal
+ALLOW_INSECURE_ADMIN_ORIGIN=true
+
+# Behind OneGate with HTTPS
+PUBLIC_ORIGIN=https://remote.bergling.net
+ADMIN_ORIGINS=https://remote.bergling.net
+WEBAUTHN_RP_IDS=remote.bergling.net
+ALLOW_INSECURE_ADMIN_ORIGIN=false
+```
+
+If you use both a direct internal URL and an external OneGate URL for admin,
+list both:
+
+```env
+ADMIN_ORIGINS=http://webbergling.internal:8022,https://remote.bergling.net
+WEBAUTHN_RP_IDS=webbergling.internal,remote.bergling.net
+```
+
+`ALLOW_INSECURE_ADMIN_ORIGIN` only lets the process start; it does **not**
+bypass the Origin check. The origin still has to match.
+
+If OneGate rewrites `Host` or `Origin`, the app sees the rewritten value. Either
+preserve the browser's headers or add the rewritten origin to the allowlist.
+
+### Passkeys say “browser does not support passkeys”
+
+Use the password login. Passkeys require a secure browser context: HTTPS or
+`localhost`. They do not work on `http://webbergling.internal:8022`. This is a
+browser rule, not an app bug.
+
+### Login succeeds but the session does not stick
+
+The configured admin origin is HTTPS, so the cookie is `Secure`, but the browser
+is on HTTP. Use HTTPS, or set the HTTP origin for the test and keep
+`ALLOW_INSECURE_ADMIN_ORIGIN=true`.
+
+---
+
+## 10. Operations checklist
 
 - [ ] 443/tcp only at the edge; 8080/8081/8082 loopback only.
 - [ ] Admin `/admin` protected by password/passkey and HTTPS.

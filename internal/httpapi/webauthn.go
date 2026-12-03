@@ -19,7 +19,7 @@ type loginBeginRequest struct {
 
 func (s *Server) handleBootstrapBegin(w http.ResponseWriter, r *http.Request) {
 	if !s.checkOrigin(r, s.cfg.AdminOrigins) {
-		writeError(w, http.StatusForbidden, "bad_origin", "Request origin is not allowed.")
+		s.writeOriginError(w, r)
 		return
 	}
 	var req bootstrapBeginRequest
@@ -43,7 +43,7 @@ func (s *Server) handleBootstrapBegin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleBootstrapFinish(w http.ResponseWriter, r *http.Request) {
 	if !s.checkOrigin(r, s.cfg.AdminOrigins) {
-		writeError(w, http.StatusForbidden, "bad_origin", "Request origin is not allowed.")
+		s.writeOriginError(w, r)
 		return
 	}
 	challengeID := s.readCookie(r, "remote_chal")
@@ -64,7 +64,7 @@ func (s *Server) handleBootstrapFinish(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLoginBegin(w http.ResponseWriter, r *http.Request) {
 	if !s.checkOrigin(r, s.cfg.AdminOrigins) {
-		writeError(w, http.StatusForbidden, "bad_origin", "Request origin is not allowed.")
+		s.writeOriginError(w, r)
 		return
 	}
 	var req loginBeginRequest
@@ -83,7 +83,7 @@ func (s *Server) handleLoginBegin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 	if !s.checkOrigin(r, s.cfg.AdminOrigins) {
-		writeError(w, http.StatusForbidden, "bad_origin", "Request origin is not allowed.")
+		s.writeOriginError(w, r)
 		return
 	}
 	challengeID := s.readCookie(r, "remote_chal")

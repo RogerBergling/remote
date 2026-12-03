@@ -163,7 +163,7 @@ func (s *Server) handleUserWS(w http.ResponseWriter, r *http.Request) {
 func (s *Server) acceptWS(w http.ResponseWriter, r *http.Request, allowedOrigins []string) (*websocket.Conn, bool) {
 	origin := r.Header.Get("Origin")
 	if origin == "" || !s.checkOrigin(r, allowedOrigins) {
-		writeError(w, http.StatusForbidden, "bad_origin", "WebSocket origin is not allowed.")
+		s.writeOriginError(w, r)
 		return nil, false
 	}
 	// Clear the HTTP server's request deadlines; WebSockets are long-lived.

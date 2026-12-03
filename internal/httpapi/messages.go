@@ -68,7 +68,7 @@ func (s *Server) handleUserMessages(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUserMessageSend(w http.ResponseWriter, r *http.Request) {
 	if !s.checkOrigin(r, []string{s.cfg.PublicOrigin}) {
-		writeError(w, http.StatusForbidden, "bad_origin", "Request origin is not allowed.")
+		s.writeOriginError(w, r)
 		return
 	}
 	cookie, err := r.Cookie(s.ticketCookieName())

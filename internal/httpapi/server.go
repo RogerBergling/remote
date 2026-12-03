@@ -351,7 +351,7 @@ func (s *Server) withAdmin(next func(http.ResponseWriter, *http.Request, *auth.S
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			if !s.checkOrigin(r, s.cfg.AdminOrigins) {
-				writeError(w, http.StatusForbidden, "bad_origin", "Request origin is not allowed.")
+				s.writeOriginError(w, r)
 				return
 			}
 			if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(sess.CSRFToken)) != 1 {
@@ -373,7 +373,18 @@ func (s *Server) checkOrigin(r *http.Request, allowed []string) bool {
 			return true
 		}
 	}
+	s.logger.Warn("origin rejected",
+		"origin", origin,
+		"path", r.URL.Path,
+		"allowed", allowed,
+	)
 	return false
+}
+
+func (s *Server) writeOriginError(w http.ResponseWriter, r *http.Request) {
+	origin := r.Header.Get("Origin")
+	writeError(w, http.StatusForbidden, "bad_origin",
+		fmt.Sprintf("Request origin %q is not allowed. Use the exact browser origin in ADMIN_ORIGINS or PUBLIC_ORIGIN, including scheme, host, and port.", origin))
 }
 
 func (s *Server) isAdminOrigin(origin string) bool {

@@ -30,7 +30,7 @@ type changePasswordRequest struct {
 
 func (s *Server) handleBootstrapPassword(w http.ResponseWriter, r *http.Request) {
 	if !s.checkOrigin(r, s.cfg.AdminOrigins) {
-		writeError(w, http.StatusForbidden, "bad_origin", "Request origin is not allowed.")
+		s.writeOriginError(w, r)
 		return
 	}
 	var req bootstrapPasswordRequest
@@ -57,7 +57,7 @@ func (s *Server) handleBootstrapPassword(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 	if !s.checkOrigin(r, s.cfg.AdminOrigins) {
-		writeError(w, http.StatusForbidden, "bad_origin", "Request origin is not allowed.")
+		s.writeOriginError(w, r)
 		return
 	}
 	var req passwordLoginRequest
