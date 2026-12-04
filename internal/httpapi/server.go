@@ -44,9 +44,6 @@ type Server struct {
 	public http.Handler
 	admin  http.Handler
 	health http.Handler
-
-	publicSecure bool
-	adminSecure  bool
 }
 
 // New builds the HTTP surfaces.
@@ -63,16 +60,17 @@ func New(cfg *config.Config, logger *slog.Logger, st *store.Store, authSvc *auth
 		hub:     view.New(st, logger),
 		events:  events.New(),
 		notifier: notify.New(notify.Config{
-			Host:     cfg.SMTPHost,
-			Port:     cfg.SMTPPort,
-			From:     cfg.SMTPFrom,
-			To:       cfg.SMTPTo,
-			Username: cfg.SMTPUsername,
-			Password: cfg.SMTPPassword,
-			AdminURL: cfg.PublicOrigin + "/admin",
+			Host:                  cfg.SMTPHost,
+			Port:                  cfg.SMTPPort,
+			From:                  cfg.SMTPFrom,
+			To:                    cfg.SMTPTo,
+			Username:              cfg.SMTPUsername,
+			Password:              cfg.SMTPPassword,
+			AdminURL:              cfg.PublicOrigin + "/admin",
+			TLSMode:               cfg.SMTPTLS,
+			TLSServerName:         cfg.SMTPTLSServerName,
+			TLSInsecureSkipVerify: cfg.SMTPTLSInsecureSkipVerify,
 		}, logger),
-		publicSecure: strings.HasPrefix(cfg.PublicOrigin, "https://"),
-		adminSecure:  strings.HasPrefix(cfg.AdminOrigins[0], "https://"),
 	}
 	s.hub.SetOnEnd(s.publishTicket)
 	s.public = s.wrap(s.publicMux(), "public", 64<<10)
@@ -140,6 +138,7 @@ func (s *Server) adminMux() *http.ServeMux {
 
 	mux.HandleFunc("GET /admin/api/session", s.withAdmin(s.handleSession))
 	mux.HandleFunc("POST /admin/api/logout", s.withAdmin(s.handleLogout))
+	mux.HandleFunc("POST /admin/api/email/test", s.withAdmin(s.handleEmailTest))
 	mux.HandleFunc("GET /admin/api/queue", s.withAdmin(s.handleQueue))
 	mux.HandleFunc("POST /admin/api/tickets/{id}/claim", s.withAdmin(s.handleClaim))
 	mux.HandleFunc("POST /admin/api/tickets/{id}/close", s.withAdmin(s.handleClose))
@@ -367,7 +366,7 @@ func (s *Server) withAdmin(next func(http.ResponseWriter, *http.Request, *auth.S
 		raw := s.readCookie(r, "remote_admin")
 		sess, err := s.auth.LoadSession(raw, s.ipHash(r), s.uaHash(r))
 		if err != nil {
-			s.clearSessionCookie(w)
+			s.clearSessionCookie(w, r)
 			writeError(w, http.StatusUnauthorized, "unauthorized", "Sign in with a passkey.")
 			return
 		}
@@ -418,98 +417,109 @@ func (s *Server) isAdminOrigin(origin string) bool {
 	return false
 }
 
-func (s *Server) readCookie(r *http.Request, name string) string {
-	cookie, err := r.Cookie(s.cookieName(name))
-	if err != nil {
-		return ""
+// requestIsHTTPS reports whether the browser request used HTTPS. The same
+// listener can serve both an HTTPS origin through a proxy and a plain-HTTP
+// internal admin origin, so the cookie's Secure flag and name must be decided
+// per request rather than from the first configured origin.
+func (s *Server) requestIsHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
 	}
-	return cookie.Value
+	if origin := r.Header.Get("Origin"); origin != "" {
+		if u, err := url.Parse(origin); err == nil && u.Scheme == "https" {
+			return true
+		}
+	}
+	peer := net.ParseIP(remoteIP(r))
+	if peer != nil && (peer.IsLoopback() || peer.IsPrivate()) {
+		proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])
+		if strings.EqualFold(proto, "https") {
+			return true
+		}
+	}
+	return false
 }
 
-func (s *Server) cookieName(base string) string {
-	if s.adminSecure {
-		return "__Secure-" + base
+func (s *Server) cookieNames(base string, secure bool) (string, string) {
+	if secure {
+		return "__Secure-" + base, base
 	}
-	return base
+	return base, "__Secure-" + base
 }
 
-func (s *Server) setSessionCookie(w http.ResponseWriter, raw string) {
+func (s *Server) readCookie(r *http.Request, base string) string {
+	primary, legacy := s.cookieNames(base, s.requestIsHTTPS(r))
+	for _, name := range []string{primary, legacy} {
+		if cookie, err := r.Cookie(name); err == nil && cookie.Value != "" {
+			return cookie.Value
+		}
+	}
+	return ""
+}
+
+func (s *Server) setManagedCookie(w http.ResponseWriter, r *http.Request, base, value, path string, maxAge int) {
+	secure := s.requestIsHTTPS(r)
+	name, alternate := s.cookieNames(base, secure)
 	http.SetCookie(w, &http.Cookie{
-		Name:     s.cookieName("remote_admin"),
-		Value:    raw,
-		Path:     "/admin",
-		MaxAge:   int((12 * time.Hour).Seconds()),
+		Name:     name,
+		Value:    value,
+		Path:     path,
+		MaxAge:   maxAge,
 		HttpOnly: true,
-		Secure:   s.adminSecure,
+		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 	})
-}
-
-func (s *Server) clearSessionCookie(w http.ResponseWriter) {
+	// Remove a cookie written by the other scheme so a stale value cannot
+	// shadow the one just set. A Secure deletion is ignored on plain HTTP,
+	// which is fine because the browser will not send that cookie there.
 	http.SetCookie(w, &http.Cookie{
-		Name:     s.cookieName("remote_admin"),
+		Name:     alternate,
 		Value:    "",
-		Path:     "/admin",
+		Path:     path,
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   s.adminSecure,
+		Secure:   strings.HasPrefix(alternate, "__Secure-") || secure,
 		SameSite: http.SameSiteLaxMode,
 	})
 }
 
-func (s *Server) setChallengeCookie(w http.ResponseWriter, raw string) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     s.cookieName("remote_chal"),
-		Value:    raw,
-		Path:     "/admin",
-		MaxAge:   300,
-		HttpOnly: true,
-		Secure:   s.adminSecure,
-		SameSite: http.SameSiteLaxMode,
-	})
-}
-
-func (s *Server) clearChallengeCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     s.cookieName("remote_chal"),
-		Value:    "",
-		Path:     "/admin",
-		MaxAge:   -1,
-		HttpOnly: true,
-		Secure:   s.adminSecure,
-		SameSite: http.SameSiteLaxMode,
-	})
-}
-
-func (s *Server) setTicketCookie(w http.ResponseWriter, raw string) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     s.ticketCookieName(),
-		Value:    raw,
-		Path:     "/",
-		MaxAge:   3600,
-		HttpOnly: true,
-		Secure:   s.publicSecure,
-		SameSite: http.SameSiteLaxMode,
-	})
-}
-
-func (s *Server) clearTicketCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     s.ticketCookieName(),
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-		Secure:   s.publicSecure,
-		SameSite: http.SameSiteLaxMode,
-	})
-}
-
-func (s *Server) ticketCookieName() string {
-	if s.publicSecure {
-		return "__Secure-remote_ticket"
+func (s *Server) clearManagedCookie(w http.ResponseWriter, r *http.Request, base, path string) {
+	secure := s.requestIsHTTPS(r)
+	for _, name := range []string{base, "__Secure-" + base} {
+		http.SetCookie(w, &http.Cookie{
+			Name:     name,
+			Value:    "",
+			Path:     path,
+			MaxAge:   -1,
+			HttpOnly: true,
+			Secure:   strings.HasPrefix(name, "__Secure-") || secure,
+			SameSite: http.SameSiteLaxMode,
+		})
 	}
-	return "remote_ticket"
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, raw string) {
+	s.setManagedCookie(w, r, "remote_admin", raw, "/admin", int((12 * time.Hour).Seconds()))
+}
+
+func (s *Server) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	s.clearManagedCookie(w, r, "remote_admin", "/admin")
+}
+
+func (s *Server) setChallengeCookie(w http.ResponseWriter, r *http.Request, raw string) {
+	s.setManagedCookie(w, r, "remote_chal", raw, "/admin", 300)
+}
+
+func (s *Server) clearChallengeCookie(w http.ResponseWriter, r *http.Request) {
+	s.clearManagedCookie(w, r, "remote_chal", "/admin")
+}
+
+func (s *Server) setTicketCookie(w http.ResponseWriter, r *http.Request, raw string) {
+	s.setManagedCookie(w, r, "remote_ticket", raw, "/", 3600)
+}
+
+func (s *Server) clearTicketCookie(w http.ResponseWriter, r *http.Request) {
+	s.clearManagedCookie(w, r, "remote_ticket", "/")
 }
 
 func (s *Server) ipHash(r *http.Request) string {

@@ -119,12 +119,12 @@ func (s *Server) handleViewStart(w http.ResponseWriter, r *http.Request, sess *a
 }
 
 func (s *Server) handleViewJoin(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie(s.ticketCookieName())
-	if err != nil || cookie.Value == "" {
+	secret := s.readCookie(r, "remote_ticket")
+	if secret == "" {
 		writeError(w, http.StatusNotFound, "not_found", "No open ticket in this browser.")
 		return
 	}
-	ticket, err := s.tickets.Status(cookie.Value)
+	ticket, err := s.tickets.Status(secret)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "No open ticket in this browser.")
 		return
@@ -168,12 +168,12 @@ func (s *Server) handleAdminWS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUserWS(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie(s.ticketCookieName())
-	if err != nil || cookie.Value == "" {
+	secret := s.readCookie(r, "remote_ticket")
+	if secret == "" {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "No ticket in this browser.")
 		return
 	}
-	ticket, err := s.tickets.Status(cookie.Value)
+	ticket, err := s.tickets.Status(secret)
 	if err != nil || ticket.Status != "claimed" {
 		writeError(w, http.StatusForbidden, "forbidden", "The ticket is not in a viewable state.")
 		return

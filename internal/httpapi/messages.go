@@ -48,12 +48,12 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUserMessages(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie(s.ticketCookieName())
-	if err != nil || cookie.Value == "" {
+	secret := s.readCookie(r, "remote_ticket")
+	if secret == "" {
 		writeError(w, http.StatusNotFound, "not_found", "No open ticket in this browser.")
 		return
 	}
-	messages, err := s.tickets.UserMessages(cookie.Value, parseAfter(r))
+	messages, err := s.tickets.UserMessages(secret, parseAfter(r))
 	if err != nil {
 		if errors.Is(err, tickets.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "not_found", "No open ticket in this browser.")
@@ -71,8 +71,8 @@ func (s *Server) handleUserMessageSend(w http.ResponseWriter, r *http.Request) {
 		s.writeOriginError(w, r)
 		return
 	}
-	cookie, err := r.Cookie(s.ticketCookieName())
-	if err != nil || cookie.Value == "" {
+	secret := s.readCookie(r, "remote_ticket")
+	if secret == "" {
 		writeError(w, http.StatusNotFound, "not_found", "No open ticket in this browser.")
 		return
 	}
@@ -81,7 +81,7 @@ func (s *Server) handleUserMessageSend(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_json", "Expected a JSON body.")
 		return
 	}
-	msg, err := s.tickets.AddUserMessage(cookie.Value, req.Body)
+	msg, err := s.tickets.AddUserMessage(secret, req.Body)
 	if err != nil {
 		s.writeMessageError(w, err)
 		return

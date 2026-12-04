@@ -6,6 +6,7 @@ package notify
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -15,6 +16,11 @@ import (
 	"sync"
 	"time"
 )
+
+// ErrDisabled means SMTP is not configured.
+var ErrDisabled = errors.New("email notifications are disabled")
+
+var errStartTLS = errors.New("starttls")
 
 const (
 	queueSize   = 32
@@ -31,6 +37,11 @@ type Config struct {
 	Username string
 	Password string
 	AdminURL string
+	// TLSMode is auto, starttls, or none. Auto prefers STARTTLS and falls back
+	// to plaintext only when the TLS handshake itself fails.
+	TLSMode               string
+	TLSServerName         string
+	TLSInsecureSkipVerify bool
 }
 
 // Ticket is the notification payload.
@@ -66,9 +77,15 @@ func New(cfg Config, logger *slog.Logger) *Notifier {
 	n.queue = make(chan Ticket, queueSize)
 	n.wg.Add(1)
 	go n.worker()
+	tlsMode := cfg.TLSMode
+	if tlsMode == "" {
+		tlsMode = "auto"
+	}
 	logger.Info("email notifications enabled",
 		"smtp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
 		"to", cfg.To,
+		"tls", tlsMode,
+		"tls_insecure", cfg.TLSInsecureSkipVerify,
 	)
 	return n
 }
@@ -111,6 +128,39 @@ func (n *Notifier) worker() {
 }
 
 func (n *Notifier) send(t Ticket) error {
+	mode := strings.ToLower(n.cfg.TLSMode)
+	if mode == "" {
+		mode = "auto"
+	}
+	if mode == "none" {
+		return n.deliver(t, "none")
+	}
+	err := n.deliver(t, mode)
+	if err == nil || mode != "auto" || !errors.Is(err, errStartTLS) {
+		return err
+	}
+	n.logger.Warn("SMTP STARTTLS failed; retrying without TLS",
+		"smtp", net.JoinHostPort(n.cfg.Host, strconv.Itoa(n.cfg.Port)),
+		"error", err,
+	)
+	return n.deliver(t, "none")
+}
+
+// SendTest sends a test message synchronously and returns the SMTP error, if
+// any. It is used by the admin dashboard to diagnose notification failures.
+func (n *Notifier) SendTest() error {
+	if !n.Enabled() {
+		return ErrDisabled
+	}
+	return n.send(Ticket{
+		Reference:   "TEST",
+		DisplayName: "Admin test",
+		Issue:       "This is a test email from the support portal.",
+		CreatedAt:   time.Now().UTC(),
+	})
+}
+
+func (n *Notifier) deliver(t Ticket, tlsPolicy string) error {
 	addr := net.JoinHostPort(n.cfg.Host, strconv.Itoa(n.cfg.Port))
 	conn, err := net.DialTimeout("tcp", addr, dialTimeout)
 	if err != nil {
@@ -125,12 +175,24 @@ func (n *Notifier) send(t Ticket) error {
 	}
 	defer client.Close()
 
-	if ok, _ := client.Extension("STARTTLS"); ok {
-		if err := client.StartTLS(&tls.Config{
-			ServerName: n.cfg.Host,
-			MinVersion: tls.VersionTLS12,
-		}); err != nil {
-			return fmt.Errorf("starttls: %w", err)
+	if tlsPolicy != "none" {
+		offered, _ := client.Extension("STARTTLS")
+		if !offered {
+			if tlsPolicy == "starttls" {
+				return fmt.Errorf("%w: server does not offer STARTTLS", errStartTLS)
+			}
+		} else {
+			serverName := n.cfg.TLSServerName
+			if serverName == "" {
+				serverName = n.cfg.Host
+			}
+			if err := client.StartTLS(&tls.Config{
+				ServerName:         serverName,
+				MinVersion:         tls.VersionTLS12,
+				InsecureSkipVerify: n.cfg.TLSInsecureSkipVerify,
+			}); err != nil {
+				return fmt.Errorf("%w: %v", errStartTLS, err)
+			}
 		}
 	}
 	if n.cfg.Username != "" {

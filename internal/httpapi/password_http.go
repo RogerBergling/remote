@@ -51,7 +51,7 @@ func (s *Server) handleBootstrapPassword(w http.ResponseWriter, r *http.Request)
 		}
 		return
 	}
-	s.setSessionCookie(w, sess.RawToken)
+	s.setSessionCookie(w, r, sess.RawToken)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -78,7 +78,7 @@ func (s *Server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.setSessionCookie(w, sess.RawToken)
+	s.setSessionCookie(w, r, sess.RawToken)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

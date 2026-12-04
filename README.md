@@ -305,16 +305,25 @@ SMTP_FROM=remote@bergling.net
 SMTP_TO=admin@bergling.net
 SMTP_USERNAME=
 SMTP_PASSWORD=
+SMTP_TLS=auto
+SMTP_TLS_SERVER_NAME=
+SMTP_TLS_INSECURE_SKIP_VERIFY=false
 ```
 
-`SMTP_HOST` empty disables notifications. Port 25 is the default; STARTTLS is
-used if the server advertises it. Authentication is optional. The Compose files
-pass all SMTP variables through, so no container rebuild is needed.
+`SMTP_HOST` empty disables notifications. Port 25 is the default. `SMTP_TLS=auto`
+uses STARTTLS when the server advertises it and falls back to plaintext if the
+handshake fails; use `SMTP_TLS=starttls` to require encryption or `SMTP_TLS=none`
+to disable it. For a self-signed internal relay, keep STARTTLS and set
+`SMTP_TLS_INSECURE_SKIP_VERIFY=true` if you accept an unverified certificate.
+Authentication is optional. The Compose files pass all SMTP variables through,
+so no container rebuild is needed.
 
 The email contains the reference, name, issue text, and admin URL. Ticket
 creation does not fail if SMTP is down; failures are logged and the queue keeps
 working. Use a hostname or IP reachable from inside the container; `localhost`
-would point at the container itself, not your host relay.
+would point at the container itself, not your host relay. The admin dashboard
+shows a **Test email** button when SMTP is configured; it reports the SMTP error
+directly if delivery fails.
 
 ### Screen view flow
 
@@ -355,8 +364,10 @@ See [deploy/turn](deploy/turn).
 Every ticket has a persistent chat thread. The user can send a message as soon
 as the ticket exists; the admin sees a **Chat** button in the queue. Messages are
 stored in SQLite, rate-limited, and rendered as text. SSE wake-ups deliver new
-messages immediately; polling remains the fallback. This works without a screen
-view, so a demo visitor can talk to support before claiming or sharing.
+messages and queue changes immediately, including while a tab is in the
+background; polling remains the fallback and reconnects refresh once. This works
+without a screen view, so a demo visitor can talk to support before claiming or
+sharing.
 
 ### Demo deployment
 
@@ -498,7 +509,10 @@ docs/                       architecture, threat model, deployment, agent
   sinks such as `innerHTML` and `eval`.
 - TURN credentials are short-lived HMAC credentials, not a static password.
 - New-ticket email contains the ticket name and issue text; use a trusted SMTP
-  relay. Port 25 is plaintext unless the relay advertises STARTTLS.
+  relay. Port 25 is plaintext unless STARTTLS succeeds. `SMTP_TLS=auto` can fall
+  back to plaintext when a self-signed certificate fails; use
+  `SMTP_TLS=starttls` with `SMTP_TLS_INSECURE_SKIP_VERIFY=true` for encrypted but
+  unverified delivery, or a trusted certificate.
 - Ticket chat is persisted in SQLite, rate-limited, and rendered as text, never
   HTML.
 - The user must choose a screen in the browser picker; no capture starts
@@ -538,8 +552,21 @@ If you use a separate internal hostname, it needs its own HTTPS certificate and
 its own WebAuthn RP ID, and therefore its own passkey registration. Plain HTTP
 on a non-localhost hostname cannot use passkeys at all.
 
+A mixed setup is supported, for example:
+
+```env
+ADMIN_ORIGINS=https://support.og.bergling.net,http://web.bergling.internal:8022
+WEBAUTHN_RP_IDS=support.og.bergling.net,web.bergling.internal
+ALLOW_INSECURE_ADMIN_ORIGIN=true
+```
+
+The cookie is written as `Secure` and `__Secure-` only when that particular
+request came over HTTPS, so password login works on both the HTTPS and the
+plain-HTTP admin origin. Plain HTTP still sends the password in clear and
+cannot use passkeys; prefer HTTPS or a localhost SSH tunnel.
+
 The server still enforces the secure-context rule: an insecure non-localhost
-admin origin is rejected at startup.
+admin origin is rejected at startup unless `ALLOW_INSECURE_ADMIN_ORIGIN=true`.
 
 ---
 

@@ -126,6 +126,8 @@
   function startEvents() {
     if (eventSource) return;
     eventSource = new EventSource("/api/tickets/events");
+    // A reconnect may have missed events while the page was hidden or offline.
+    eventSource.addEventListener("open", () => refresh());
     eventSource.addEventListener("message", (event) => {
       let update;
       try {
@@ -312,11 +314,10 @@
     if (ticket.status !== "waiting" && ticket.status !== "claimed") {
       return;
     }
-    timer = setInterval(refresh, 4000);
+    timer = setInterval(refresh, 3000);
   }
 
   async function refresh() {
-    if (document.hidden) return;
     if (refreshing) {
       refreshQueued = true;
       return;

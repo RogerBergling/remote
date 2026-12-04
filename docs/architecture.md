@@ -275,8 +275,10 @@ source-IP ACL.
 
 ### 6.4 Sessions
 
-- `__Secure-` admin cookie (when HTTPS), `Secure`, `HttpOnly`,
-  `SameSite=Lax`, `Path=/admin`.
+- Admin cookie is `HttpOnly`, `SameSite=Lax`, `Path=/admin`. It uses
+  `__Secure-` and `Secure` when the browser request is HTTPS, and a plain
+  cookie on an explicitly allowed internal HTTP admin origin. The choice is
+  per request, so one deployment can serve both origins.
 - Random 256-bit session IDs; only a hash is stored in SQLite.
 - 12-hour absolute lifetime, 30-minute idle timeout, rotation on login and
   step-up.
@@ -603,7 +605,10 @@ These are non-negotiable; tests should assert them.
 - `PUBLIC_ORIGIN`, `ADMIN_ORIGINS`, `WEBAUTHN_RP_IDS`, `AGENT_ORIGIN`.
 - WebRTC: `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_FORCE_RELAY`.
 - Email: `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_TO`,
-  `SMTP_USERNAME`, `SMTP_PASSWORD`. Empty `SMTP_HOST` disables notifications.
+  `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_TLS`, `SMTP_TLS_SERVER_NAME`,
+  `SMTP_TLS_INSECURE_SKIP_VERIFY`. Empty `SMTP_HOST` disables notifications.
+  `SMTP_TLS=auto` prefers STARTTLS and falls back to plaintext only when the TLS
+  handshake fails.
 - Demo: `DEMO_MODE`, `SUPPORT_NAME`.
 - Test-only: `ALLOW_INSECURE_ADMIN_ORIGIN`; the server starts on a plain-HTTP
   admin origin, but passkeys do not work in the browser. Password login still

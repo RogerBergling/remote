@@ -398,14 +398,20 @@ in clear text over port 25.
 - `SMTP_TO` and `SMTP_FROM` are validated addresses.
 - The email contains the reference, name, issue, and admin URL; no passwords,
   session tokens, or passkey data.
-- STARTTLS is used when the relay advertises it. Prefer an internal relay on a
+- `SMTP_TLS=auto` prefers STARTTLS but falls back to plaintext if the handshake
+  fails; `SMTP_TLS=starttls` requires encryption. Prefer an internal relay on a
   private network for port 25.
+- `SMTP_TLS_INSECURE_SKIP_VERIFY=true` allows encrypted delivery to a
+  self-signed relay without certificate verification; it is a deliberate
+  trade-off and should be scoped to a trusted host.
 - SMTP credentials are optional and never logged.
 - Email failure does not block ticket creation; the ticket remains in the queue.
 
-**Residual risk:** port 25 is often plaintext. Anyone who can observe that hop
-can read the ticket content. Use a trusted internal relay or a TLS-capable
-submission service if that matters.
+**Residual risk:** port 25 is often plaintext, and `auto` may downgrade to
+plaintext when a self-signed certificate fails. Anyone who can observe that hop
+can read the ticket content. Use `starttls` plus
+`SMTP_TLS_INSECURE_SKIP_VERIFY` for encrypted-but-unverified delivery, or a
+trusted certificate and a TLS-capable submission service.
 
 ---
 

@@ -15,6 +15,9 @@ services:
       SMTP_TO: ${SMTP_TO:-}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_TLS: ${SMTP_TLS:-auto}
+      SMTP_TLS_SERVER_NAME: ${SMTP_TLS_SERVER_NAME:-}
+      SMTP_TLS_INSECURE_SKIP_VERIFY: ${SMTP_TLS_INSECURE_SKIP_VERIFY:-false}
     # Publish only on loopback; HAProxy terminates TLS and routes:
     #   /       -> 127.0.0.1:8080
     #   /admin  -> 127.0.0.1:8081

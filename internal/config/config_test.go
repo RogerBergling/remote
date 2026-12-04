@@ -122,6 +122,37 @@ func TestLoadAllowsLocalhostHTTP(t *testing.T) {
 	}
 }
 
+func TestLoadSMTPTLSModes(t *testing.T) {
+	baseEnv(t)
+	t.Setenv("SMTP_HOST", "mail.example.net")
+	t.Setenv("SMTP_FROM", "remote@example.net")
+	t.Setenv("SMTP_TO", "admin@example.net")
+	t.Setenv("SMTP_TLS", "starttls")
+	t.Setenv("SMTP_TLS_INSECURE_SKIP_VERIFY", "true")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.SMTPTLS != "starttls" || !cfg.SMTPTLSInsecureSkipVerify {
+		t.Fatalf("smtp tls = %q, insecure = %v", cfg.SMTPTLS, cfg.SMTPTLSInsecureSkipVerify)
+	}
+	found := false
+	for _, warning := range cfg.Warnings {
+		if strings.Contains(warning, "will not be verified") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected an insecure TLS warning, got %#v", cfg.Warnings)
+	}
+
+	t.Setenv("SMTP_TLS", "bogus")
+	if _, err := Load(); err == nil {
+		t.Fatal("expected an error for an invalid SMTP_TLS mode")
+	}
+}
+
 func TestLoadRejectsMissingRPID(t *testing.T) {
 	baseEnv(t)
 	t.Setenv("ADMIN_ORIGINS", "https://admin.bergling.net")

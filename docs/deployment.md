@@ -110,10 +110,17 @@ SMTP_FROM=remote@bergling.net
 SMTP_TO=admin@bergling.net
 SMTP_USERNAME=
 SMTP_PASSWORD=
+SMTP_TLS=auto
+SMTP_TLS_SERVER_NAME=
+SMTP_TLS_INSECURE_SKIP_VERIFY=false
 ```
 
 `SMTP_HOST` empty disables new-ticket email. Port 25 is the default.
-STARTTLS is used when the relay advertises it; username/password are optional.
+`SMTP_TLS=auto` prefers STARTTLS and falls back to plaintext if the handshake
+fails; `starttls` requires encryption and `none` disables it. For a self-signed
+internal relay, set `SMTP_TLS=starttls` and
+`SMTP_TLS_INSECURE_SKIP_VERIFY=true` if you accept an unverified certificate.
+Username/password are optional.
 The Compose files pass these variables through, so no image rebuild is needed.
 The email includes the ticket reference, name, issue text, and admin URL.
 Ticket creation never waits for SMTP; failures are logged. Use a hostname or IP
@@ -128,6 +135,22 @@ If OneGate or another proxy fronts `/admin`, set `ADMIN_ORIGINS` to the public
 HTTPS URL the browser sees, not the internal HTTP address. The proxy should
 preserve `Host` and `Origin`. Password login works without WebAuthn, but HTTPS
 is still required so the password is not sent in clear.
+
+To allow both an HTTPS admin origin and a direct internal HTTP origin such as
+`http://web.bergling.internal:8022`, list both and enable the test escape hatch:
+
+```env
+ADMIN_ORIGINS=https://support.og.bergling.net,http://web.bergling.internal:8022
+WEBAUTHN_RP_IDS=support.og.bergling.net,web.bergling.internal
+ALLOW_INSECURE_ADMIN_ORIGIN=true
+```
+
+The session cookie is now selected per request: HTTPS gets `Secure` and the
+`__Secure-` prefix, HTTP gets a plain cookie. Password login works on both.
+Passkeys still require HTTPS or `localhost`.
+
+The admin **Test email** button sends one message synchronously and shows the
+SMTP error if delivery fails.
 
 WebRTC (optional but recommended for internet users):
 
@@ -216,6 +239,7 @@ Expected:
 - `/admin` requires a password or passkey; the public page does not expose admin routes.
 - `/api/meta` returns the demo flag and support name.
 - The bootstrap URL is absent from logs after setup.
+- **Test email** reports success or the SMTP error in the dashboard.
 
 Screen view check:
 

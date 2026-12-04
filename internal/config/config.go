@@ -43,6 +43,11 @@ type Config struct {
 	SMTPTo        string
 	SMTPUsername  string
 	SMTPPassword  string
+	// SMTPTLS is auto, starttls, or none. Auto uses STARTTLS when offered and
+	// falls back to plaintext if the handshake fails.
+	SMTPTLS                   string
+	SMTPTLSServerName         string
+	SMTPTLSInsecureSkipVerify bool
 	// AllowInsecureAdminOrigin is a test-only escape hatch. It lets the server
 	// start with a plain-HTTP admin origin; browsers still refuse WebAuthn on
 	// that origin.
@@ -54,29 +59,32 @@ type Config struct {
 // Load reads configuration from the environment and validates it.
 func Load() (*Config, error) {
 	cfg := &Config{
-		Env:                      env("APP_ENV", "development"),
-		PublicOrigin:             env("PUBLIC_ORIGIN", "http://localhost:8080"),
-		AdminOrigins:             splitList(env("ADMIN_ORIGINS", "http://localhost:8081")),
-		WebAuthnRPIDs:            splitList(env("WEBAUTHN_RP_IDS", "localhost")),
-		RPDisplayName:            env("RP_DISPLAY_NAME", "Remote"),
-		ListenPublic:             env("LISTEN_PUBLIC", "127.0.0.1:8080"),
-		ListenAdmin:              env("LISTEN_ADMIN", "127.0.0.1:8081"),
-		ListenHealth:             env("LISTEN_HEALTH", "127.0.0.1:8082"),
-		DatabasePath:             env("DATABASE_PATH", "./data/remote.db"),
-		STUNURLs:                 splitList(env("STUN_URLS", "")),
-		TURNURLs:                 splitList(env("TURN_URLS", "")),
-		TURNSecret:               env("TURN_SECRET", ""),
-		ForceRelay:               envBool("TURN_FORCE_RELAY", false),
-		DemoMode:                 envBool("DEMO_MODE", false),
-		SupportName:              env("SUPPORT_NAME", "Support"),
-		SMTPHost:                 env("SMTP_HOST", ""),
-		SMTPPort:                 envInt("SMTP_PORT", 25),
-		SMTPFrom:                 env("SMTP_FROM", ""),
-		SMTPTo:                   env("SMTP_TO", ""),
-		SMTPUsername:             env("SMTP_USERNAME", ""),
-		SMTPPassword:             env("SMTP_PASSWORD", ""),
-		AllowInsecureAdminOrigin: envBool("ALLOW_INSECURE_ADMIN_ORIGIN", false),
-		LogLevel:                 strings.ToLower(env("LOG_LEVEL", "info")),
+		Env:                       env("APP_ENV", "development"),
+		PublicOrigin:              env("PUBLIC_ORIGIN", "http://localhost:8080"),
+		AdminOrigins:              splitList(env("ADMIN_ORIGINS", "http://localhost:8081")),
+		WebAuthnRPIDs:             splitList(env("WEBAUTHN_RP_IDS", "localhost")),
+		RPDisplayName:             env("RP_DISPLAY_NAME", "Remote"),
+		ListenPublic:              env("LISTEN_PUBLIC", "127.0.0.1:8080"),
+		ListenAdmin:               env("LISTEN_ADMIN", "127.0.0.1:8081"),
+		ListenHealth:              env("LISTEN_HEALTH", "127.0.0.1:8082"),
+		DatabasePath:              env("DATABASE_PATH", "./data/remote.db"),
+		STUNURLs:                  splitList(env("STUN_URLS", "")),
+		TURNURLs:                  splitList(env("TURN_URLS", "")),
+		TURNSecret:                env("TURN_SECRET", ""),
+		ForceRelay:                envBool("TURN_FORCE_RELAY", false),
+		DemoMode:                  envBool("DEMO_MODE", false),
+		SupportName:               env("SUPPORT_NAME", "Support"),
+		SMTPHost:                  env("SMTP_HOST", ""),
+		SMTPPort:                  envInt("SMTP_PORT", 25),
+		SMTPFrom:                  env("SMTP_FROM", ""),
+		SMTPTo:                    env("SMTP_TO", ""),
+		SMTPUsername:              env("SMTP_USERNAME", ""),
+		SMTPPassword:              env("SMTP_PASSWORD", ""),
+		SMTPTLS:                   strings.ToLower(env("SMTP_TLS", "auto")),
+		SMTPTLSServerName:         env("SMTP_TLS_SERVER_NAME", ""),
+		SMTPTLSInsecureSkipVerify: envBool("SMTP_TLS_INSECURE_SKIP_VERIFY", false),
+		AllowInsecureAdminOrigin:  envBool("ALLOW_INSECURE_ADMIN_ORIGIN", false),
+		LogLevel:                  strings.ToLower(env("LOG_LEVEL", "info")),
 	}
 
 	if cfg.Env != "development" && cfg.Env != "production" {
@@ -198,6 +206,19 @@ func validateSMTP(cfg *Config) error {
 	cfg.SMTPTo = to.Address
 	if (cfg.SMTPUsername == "") != (cfg.SMTPPassword == "") {
 		return errors.New("SMTP_USERNAME and SMTP_PASSWORD must both be set or both be empty")
+	}
+	switch cfg.SMTPTLS {
+	case "auto", "starttls", "none":
+	default:
+		return fmt.Errorf("SMTP_TLS must be auto, starttls, or none, got %q", cfg.SMTPTLS)
+	}
+	if cfg.SMTPTLSInsecureSkipVerify && cfg.SMTPTLS == "none" {
+		cfg.Warnings = append(cfg.Warnings,
+			"SMTP_TLS_INSECURE_SKIP_VERIFY has no effect when SMTP_TLS=none")
+	}
+	if cfg.SMTPTLSInsecureSkipVerify {
+		cfg.Warnings = append(cfg.Warnings,
+			"SMTP_TLS_INSECURE_SKIP_VERIFY is enabled; STARTTLS certificates will not be verified")
 	}
 	return nil
 }

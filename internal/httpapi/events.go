@@ -26,12 +26,12 @@ func (s *Server) publishMessage(ticketID string) {
 }
 
 func (s *Server) handleUserEvents(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie(s.ticketCookieName())
-	if err != nil || cookie.Value == "" {
+	secret := s.readCookie(r, "remote_ticket")
+	if secret == "" {
 		writeError(w, http.StatusNotFound, "not_found", "No open ticket in this browser.")
 		return
 	}
-	ticket, err := s.tickets.Status(cookie.Value)
+	ticket, err := s.tickets.Status(secret)
 	if err != nil {
 		if errors.Is(err, tickets.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "not_found", "No open ticket in this browser.")
@@ -81,7 +81,7 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request, accept fun
 
 	headers := w.Header()
 	headers.Set("Content-Type", "text/event-stream; charset=utf-8")
-	headers.Set("Cache-Control", "no-store")
+	headers.Set("Cache-Control", "no-store, no-cache, no-transform")
 	headers.Set("Connection", "keep-alive")
 	headers.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)

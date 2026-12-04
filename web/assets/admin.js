@@ -13,6 +13,7 @@
   const loginPasskey = el("login-passkey");
   const passkeyNote = el("passkey-note");
   const changePasswordButton = el("change-password");
+  const testEmailButton = el("test-email");
   const dashboardError = el("dashboard-error");
   const dashboardMessage = el("dashboard-message");
   const queueList = el("queue-list");
@@ -61,7 +62,7 @@
   let stepUpFresh = false;
   let passwordModalResolve = null;
   let passwordModalReject = null;
-  const passkeySupported = Boolean(window.PublicKeyCredential);
+  const passkeySupported = Boolean(window.PublicKeyCredential) && window.isSecureContext;
 
   function show(node, visible) {
     node.hidden = !visible;
@@ -217,6 +218,8 @@
   function startEvents() {
     if (eventSource) return;
     eventSource = new EventSource("/admin/api/events");
+    // A reconnect may have missed events while the page was hidden or offline.
+    eventSource.addEventListener("open", () => refreshQueue());
     eventSource.addEventListener("message", (event) => {
       let update;
       try {
@@ -249,7 +252,7 @@
     startEvents();
     pollTimer = setInterval(() => {
       if (!document.hidden) refreshQueue();
-    }, 5000);
+    }, 4000);
   }
 
   async function load() {
@@ -292,6 +295,7 @@
       adminIdentity.textContent = `${session.display_name} (@${session.username})`;
       adminBadge.textContent = stepUpFresh ? "Verified" : "Signed in";
       changePasswordButton.hidden = !hasPassword;
+      testEmailButton.hidden = !session.email_enabled;
       el("add-passkey").hidden = !passkeySupported;
       loginPasskey.hidden = !passkeySupported;
       passkeyNote.textContent = passkeySupported
@@ -1169,6 +1173,21 @@
     stopEvents();
     if (viewState) {
       sendViewSignal({ type: "end", reason: "admin_left" });
+    }
+  });
+
+  testEmailButton.addEventListener("click", async () => {
+    testEmailButton.disabled = true;
+    setError(dashboardError, "");
+    setMessage(dashboardMessage, "");
+    try {
+      await api("/admin/api/email/test", { method: "POST", body: "{}" });
+      setMessage(dashboardMessage, "Test email sent. Check the SMTP_TO mailbox.");
+    } catch (error) {
+      const detail = error.data && error.data.detail;
+      setError(dashboardError, detail ? `${error.message} ${detail}` : error.message);
+    } finally {
+      testEmailButton.disabled = false;
     }
   });
 

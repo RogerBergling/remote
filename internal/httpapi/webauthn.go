@@ -37,7 +37,7 @@ func (s *Server) handleBootstrapBegin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid", "Could not start passkey registration.")
 		return
 	}
-	s.setChallengeCookie(w, challengeID)
+	s.setChallengeCookie(w, r, challengeID)
 	writeJSON(w, http.StatusOK, creation)
 }
 
@@ -51,14 +51,14 @@ func (s *Server) handleBootstrapFinish(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "missing_challenge", "No pending registration.")
 		return
 	}
-	s.clearChallengeCookie(w)
+	s.clearChallengeCookie(w, r)
 	sess, err := s.auth.FinishBootstrap(challengeID, r, s.ipHash(r), s.uaHash(r))
 	if err != nil {
 		s.logger.Warn("bootstrap finish", "error", err)
 		writeError(w, http.StatusBadRequest, "bootstrap_failed", "Could not complete passkey registration.")
 		return
 	}
-	s.setSessionCookie(w, sess.RawToken)
+	s.setSessionCookie(w, r, sess.RawToken)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -77,7 +77,7 @@ func (s *Server) handleLoginBegin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid_login", "Username or passkey not recognized.")
 		return
 	}
-	s.setChallengeCookie(w, challengeID)
+	s.setChallengeCookie(w, r, challengeID)
 	writeJSON(w, http.StatusOK, assertion)
 }
 
@@ -91,14 +91,14 @@ func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "missing_challenge", "No pending login.")
 		return
 	}
-	s.clearChallengeCookie(w)
+	s.clearChallengeCookie(w, r)
 	sess, err := s.auth.FinishLogin(challengeID, r, s.ipHash(r), s.uaHash(r))
 	if err != nil {
 		s.logger.Warn("login finish", "error", err)
 		writeError(w, http.StatusUnauthorized, "invalid_login", "Passkey verification failed.")
 		return
 	}
-	s.setSessionCookie(w, sess.RawToken)
+	s.setSessionCookie(w, r, sess.RawToken)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -108,7 +108,7 @@ func (s *Server) handleStepUpBegin(w http.ResponseWriter, r *http.Request, sess 
 		writeError(w, http.StatusUnauthorized, "unauthorized", "Could not start verification.")
 		return
 	}
-	s.setChallengeCookie(w, challengeID)
+	s.setChallengeCookie(w, r, challengeID)
 	writeJSON(w, http.StatusOK, assertion)
 }
 
@@ -118,7 +118,7 @@ func (s *Server) handleStepUpFinish(w http.ResponseWriter, r *http.Request, sess
 		writeError(w, http.StatusBadRequest, "missing_challenge", "No pending verification.")
 		return
 	}
-	s.clearChallengeCookie(w)
+	s.clearChallengeCookie(w, r)
 	if err := s.auth.FinishStepUp(challengeID, r); err != nil {
 		s.logger.Warn("step-up finish", "error", err)
 		writeError(w, http.StatusUnauthorized, "step_up_failed", "Verification failed.")
@@ -137,7 +137,7 @@ func (s *Server) handlePasskeyBegin(w http.ResponseWriter, r *http.Request, sess
 		writeError(w, http.StatusUnauthorized, "unauthorized", "Could not start passkey registration.")
 		return
 	}
-	s.setChallengeCookie(w, challengeID)
+	s.setChallengeCookie(w, r, challengeID)
 	writeJSON(w, http.StatusOK, creation)
 }
 
@@ -147,7 +147,7 @@ func (s *Server) handlePasskeyFinish(w http.ResponseWriter, r *http.Request, ses
 		writeError(w, http.StatusBadRequest, "missing_challenge", "No pending registration.")
 		return
 	}
-	s.clearChallengeCookie(w)
+	s.clearChallengeCookie(w, r)
 	if err := s.auth.FinishAddPasskey(challengeID, r); err != nil {
 		s.logger.Warn("passkey finish", "error", err)
 		writeError(w, http.StatusBadRequest, "passkey_failed", "Could not add the passkey.")

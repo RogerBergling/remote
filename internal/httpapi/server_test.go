@@ -374,6 +374,74 @@ func TestViewSessionStartRequiresStepUp(t *testing.T) {
 	}
 }
 
+func TestAdminLoginCookieUsesRequestScheme(t *testing.T) {
+	s := newTestServer(t)
+	s.cfg.AdminOrigins = []string{
+		"https://support.og.bergling.net",
+		"http://web.bergling.internal:8022",
+	}
+
+	now := time.Now().UTC()
+	hash, err := auth.HashPassword("mixed-origin-password")
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	admin := store.Admin{
+		ID:           hex.EncodeToString(bytes.Repeat([]byte{6}, 32)),
+		Username:     "roger",
+		DisplayName:  "Roger",
+		PasswordHash: hash,
+		CreatedAt:    now,
+	}
+	if err := s.store.CreateAdminWithPassword(admin); err != nil {
+		t.Fatalf("create admin: %v", err)
+	}
+
+	login := func(origin string) *http.Cookie {
+		t.Helper()
+		body := []byte(`{"username":"roger","password":"mixed-origin-password"}`)
+		req := httptest.NewRequest(http.MethodPost, origin+"/admin/api/login/password", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		s.AdminHandler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("login from %s: %d %s", origin, rec.Code, rec.Body.String())
+		}
+		for _, cookie := range rec.Result().Cookies() {
+			if cookie.Value != "" && (cookie.Name == "remote_admin" || cookie.Name == "__Secure-remote_admin") {
+				return cookie
+			}
+		}
+		t.Fatalf("login from %s did not set a session cookie", origin)
+		return nil
+	}
+
+	httpCookie := login("http://web.bergling.internal:8022")
+	if httpCookie.Name != "remote_admin" || httpCookie.Secure {
+		t.Fatalf("HTTP admin cookie = %#v", httpCookie)
+	}
+	req := httptest.NewRequest(http.MethodGet, "http://web.bergling.internal:8022/admin/api/session", nil)
+	req.AddCookie(httpCookie)
+	rec := httptest.NewRecorder()
+	s.AdminHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("HTTP session: %d %s", rec.Code, rec.Body.String())
+	}
+
+	httpsCookie := login("https://support.og.bergling.net")
+	if httpsCookie.Name != "__Secure-remote_admin" || !httpsCookie.Secure {
+		t.Fatalf("HTTPS admin cookie = %#v", httpsCookie)
+	}
+	req = httptest.NewRequest(http.MethodGet, "https://support.og.bergling.net/admin/api/session", nil)
+	req.AddCookie(httpsCookie)
+	rec = httptest.NewRecorder()
+	s.AdminHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("HTTPS session: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestRelayViewSessionEndpoints(t *testing.T) {
 	s := newTestServer(t)
 	now := time.Now().UTC()

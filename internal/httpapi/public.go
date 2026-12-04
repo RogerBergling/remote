@@ -51,7 +51,7 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.setTicketCookie(w, secret)
+	s.setTicketCookie(w, r, secret)
 	s.notifier.NotifyTicket(notify.Ticket{
 		Reference:   ticket.PublicRef,
 		DisplayName: ticket.DisplayName,
@@ -63,15 +63,15 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTicketStatus(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie(s.ticketCookieName())
-	if err != nil || cookie.Value == "" {
+	secret := s.readCookie(r, "remote_ticket")
+	if secret == "" {
 		writeError(w, http.StatusNotFound, "not_found", "No open ticket in this browser.")
 		return
 	}
-	ticket, err := s.tickets.Status(cookie.Value)
+	ticket, err := s.tickets.Status(secret)
 	if err != nil {
 		if errors.Is(err, tickets.ErrNotFound) {
-			s.clearTicketCookie(w)
+			s.clearTicketCookie(w, r)
 			writeError(w, http.StatusNotFound, "not_found", "No open ticket in this browser.")
 			return
 		}
@@ -94,12 +94,12 @@ func (s *Server) handleTicketClose(w http.ResponseWriter, r *http.Request) {
 		s.writeOriginError(w, r)
 		return
 	}
-	cookie, err := r.Cookie(s.ticketCookieName())
-	if err != nil || cookie.Value == "" {
+	secret := s.readCookie(r, "remote_ticket")
+	if secret == "" {
 		writeError(w, http.StatusNotFound, "not_found", "No open ticket in this browser.")
 		return
 	}
-	ticket, err := s.tickets.Status(cookie.Value)
+	ticket, err := s.tickets.Status(secret)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "No open ticket in this browser.")
 		return

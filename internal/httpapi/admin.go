@@ -43,15 +43,34 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request, sess *aut
 		"step_up_fresh": sess.StepUpFresh(),
 		"has_password":  admin.PasswordHash != "",
 		"passkey_count": len(passkeys),
+		"email_enabled": s.notifier.Enabled(),
 	})
+}
+
+func (s *Server) handleEmailTest(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	if !s.notifier.Enabled() {
+		writeError(w, http.StatusServiceUnavailable, "email_disabled", "SMTP notifications are not configured. Set SMTP_HOST, SMTP_FROM, and SMTP_TO in the server environment.")
+		return
+	}
+	if err := s.notifier.SendTest(); err != nil {
+		s.logger.Warn("test email failed", "error", err)
+		writeJSON(w, http.StatusBadGateway, map[string]any{
+			"error":   "email_failed",
+			"message": "The SMTP server did not accept the test email.",
+			"detail":  err.Error(),
+		})
+		return
+	}
+	_ = s.store.Audit("admin", sess.Data.UserID, "email.test", "admin", sess.Data.UserID, s.ipHash(r), nil)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
 	if err := s.auth.Revoke(sess); err != nil {
 		s.logger.Error("revoke session", "error", err)
 	}
-	s.clearSessionCookie(w)
-	s.clearChallengeCookie(w)
+	s.clearSessionCookie(w, r)
+	s.clearChallengeCookie(w, r)
 	_ = s.store.Audit("admin", sess.Data.UserID, "auth.logout", "admin", sess.Data.UserID, s.ipHash(r), nil)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
