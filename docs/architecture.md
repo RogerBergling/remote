@@ -610,10 +610,11 @@ These are non-negotiable; tests should assert them.
   `SMTP_TLS=auto` prefers STARTTLS and falls back to plaintext only when the TLS
   handshake fails.
 - Demo: `DEMO_MODE`, `SUPPORT_NAME`.
-- Test-only: `ALLOW_INSECURE_ADMIN_ORIGIN`; the server starts on a plain-HTTP
-  admin origin, but passkeys do not work in the browser. Password login still
-  sends the password in clear, so use HTTPS at the edge. Never use it in
-  production.
+- `ALLOW_INSECURE_ADMIN_ORIGIN` permits a plain-HTTP admin origin, for example
+  a trusted internal hostname. Password login works and the cookie adapts per
+  request, but passkeys do not work over HTTP and the password crosses the
+  network in clear. Prefer HTTPS or a localhost SSH tunnel; enable this only on
+  a trusted network.
 - No secret is ever rendered into HTML or logged. TURN credentials are
   short-lived and generated per view request.
 

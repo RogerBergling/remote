@@ -493,7 +493,8 @@ Never use `docker compose down -v` on a deployment you want to keep. If you run
 - [ ] TURN on a separate IP/ports, private peer ranges denied.
 - [ ] `SESSION_KEY` and `TICKET_HMAC_KEY` are long, random, and different.
 - [ ] `TURN_SECRET` matches coturn.
-- [ ] `ALLOW_INSECURE_ADMIN_ORIGIN` is false.
+- [ ] `ALLOW_INSECURE_ADMIN_ORIGIN` is false, or the exception is limited to a
+      trusted internal admin hostname.
 - [ ] Two admin passkeys enrolled (optional, recommended).
 - [ ] Database backups tested.
 - [ ] GHCR image pinned by tag/digest.
