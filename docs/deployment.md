@@ -34,25 +34,6 @@ A personal access token needs `read:packages`. Make the package public once in
 if anonymous pulls are required. A public repository does not automatically
 make its GHCR package public.
 
-## Agent releases
-
-Pushing a tag such as `v0.2.0` also runs
-[`release-agent.yml`](../.github/workflows/release-agent.yml). It builds
-`remote-agent-linux-amd64`, `remote-agent-linux-arm64`,
-`remote-agent-windows-amd64.exe`, `remote-agent-windows-arm64.exe`, and
-`SHA256SUMS`, then publishes them as a GitHub Release.
-
-The support site links to the **latest** release:
-
-```text
-https://github.com/RogerBergling/support/releases/latest
-https://github.com/RogerBergling/support/releases/latest/download/remote-agent-linux-amd64
-```
-
-That means a new client release does not require rebuilding or redeploying the
-container. The agent is still a Phase 3 preview; see
-[agent.md](agent.md).
-
 ---
 
 ## Production layout
@@ -247,7 +228,10 @@ Screen view check:
 2. Sign in as admin at `/admin`, claim the ticket, click **View screen**, and
    confirm your password or passkey.
 3. The user clicks **Share screen** and selects a window.
-4. Video and chat should work. End the view and close the ticket.
+4. Video and chat should work. Try **Fullscreen**, then end the view and close
+   the ticket.
+5. The user page should return to the fresh request form; the ticket should
+   appear under the admin **History** tab with client IP and browser details.
 
 If WebRTC fails on a remote network, check TURN URLs, the shared secret, and the
 relay ports. `TURN_FORCE_RELAY=true` is a useful diagnostic but costs bandwidth.

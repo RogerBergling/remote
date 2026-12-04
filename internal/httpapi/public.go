@@ -11,8 +11,9 @@ import (
 )
 
 type createTicketRequest struct {
-	DisplayName string `json:"display_name"`
-	Issue       string `json:"issue"`
+	DisplayName string         `json:"display_name"`
+	Issue       string         `json:"issue"`
+	ClientInfo  map[string]any `json:"client_info"`
 }
 
 type ticketView struct {
@@ -36,7 +37,20 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_json", "Expected a JSON body.")
 		return
 	}
-	ticket, secret, err := s.tickets.Create(req.DisplayName, req.Issue, s.ipHash(r))
+	clientInfo := req.ClientInfo
+	if clientInfo == nil {
+		clientInfo = make(map[string]any)
+	}
+	clientInfo["observed_ip"] = s.clientIP(r)
+	clientInfo["observed_user_agent"] = r.UserAgent()
+	if language := r.Header.Get("Accept-Language"); language != "" {
+		clientInfo["accept_language"] = language
+	}
+	ticket, secret, err := s.tickets.CreateWithClient(req.DisplayName, req.Issue, s.ipHash(r), tickets.ClientDetails{
+		IP:        s.clientIP(r),
+		UserAgent: r.UserAgent(),
+		Info:      clientInfo,
+	})
 	if err != nil {
 		switch {
 		case errors.Is(err, tickets.ErrInvalid):
@@ -79,13 +93,19 @@ func (s *Server) handleTicketStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Could not read the ticket.")
 		return
 	}
-	if ticket.Status == "expired" || ticket.Status == "closed" {
+	if ticket.Status != "waiting" && ticket.Status != "claimed" {
 		s.hub.EndTicket(ticket.ID, "system")
+		s.clearTicketCookie(w, r)
+		writeError(w, http.StatusNotFound, "not_found", "No open ticket in this browser.")
+		return
 	}
 	view := toTicketView(ticket)
 	if vs, err := s.store.ActiveViewSessionByTicket(ticket.ID); err == nil {
 		view.View = toViewSessionView(&vs)
 	}
+	// Refresh as a session cookie so an old persistent cookie from a previous
+	// build becomes session-only on the next page load.
+	s.setTicketCookie(w, r, secret)
 	writeJSON(w, http.StatusOK, view)
 }
 
@@ -115,6 +135,7 @@ func (s *Server) handleTicketClose(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.EndTicket(ticket.ID, "user")
 	s.publishTicket(ticket.ID)
+	s.clearTicketCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

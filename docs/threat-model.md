@@ -17,7 +17,7 @@ the admin plane, the Linux agent, TURN, and the data they handle.
 | Agent enrollment tokens | Add a rogue device | One-time, server hash |
 | Live screen/audio | Sensitive user content | Browser/agent memory, TURN relay |
 | Session metadata | Who helped whom, when, from where | SQLite, audit logs |
-| Ticket data | Names, issue descriptions, IP hashes | SQLite |
+| Ticket data | Names, issue descriptions, IP/browser details | SQLite |
 | Audit logs | Investigation and accountability | SQLite, external export |
 | Broker host | Holds all of the above | Private network |
 | Managed machines | Admin fleet and customer data | Agent hosts |
@@ -184,8 +184,9 @@ disk/connections.
 **Controls:**
 
 - Per-IP and global limits; queue cap; ticket expiry.
-- Admin can mark a ticket as spam (removes it from the queue) or permanently
-  delete it and its chat/view rows.
+- Admin can mark a ticket as spam or delete it. Delete hides the ticket from
+  public access and moves it to admin History; chat/view rows are retained for
+  the admin record.
 - Optional proof-of-work challenge; CAPTCHA only as a fallback.
 - No file uploads in v1; small text fields only.
 - Database growth bounded by retention and cleanup jobs.
@@ -417,11 +418,16 @@ trusted certificate and a TLS-capable submission service.
 
 ## 6. Privacy
 
-- Collect the minimum: display name, issue text, timestamps, IP hash.
+- Collect the minimum needed for support: display name, issue text, timestamps,
+  IP hash, observed client IP, user agent, and best-effort browser details
+  (platform, language, timezone, screen, hardware, connection hints, local IPs
+  if the browser exposes them).
 - Do not collect email or phone unless the user volunteers it in the issue
   text (and warn them not to).
 - IP addresses are hashed with a rotating key for rate limiting/anomaly
-  detection; raw IPs are not retained longer than necessary.
+  detection. The observed client IP is also retained with the ticket so the
+  admin can diagnose connection problems. Raw connection details are visible
+  only in the authenticated admin plane and follow the ticket retention policy.
 - Session metadata retention: 90 days by default; audit events 1 year;
   configurable.
 - Ticket chat messages are stored with the ticket and follow the same retention

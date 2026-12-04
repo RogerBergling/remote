@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -246,6 +247,51 @@ func TestSpamAndDeleteTicket(t *testing.T) {
 	}
 	if messages, err := st.TicketMessages(deleteTicket.ID, time.Time{}); err != nil || len(messages) != 0 {
 		t.Fatalf("cascade messages = %#v, %v", messages, err)
+	}
+}
+
+func TestTicketClientInfoAndSoftDelete(t *testing.T) {
+	st := openTestStore(t)
+	now := time.Now().UTC()
+	ticket := Ticket{
+		ID:              "ticket-client",
+		PublicRef:       "R-CLIENT1",
+		DisplayName:     "Alice",
+		Issue:           "Connection problem",
+		Status:          "waiting",
+		CreatedAt:       now,
+		ExpiresAt:       now.Add(time.Hour),
+		IPHash:          "hash",
+		ClientIP:        "203.0.113.9",
+		ClientUserAgent: "TestBrowser/1.0",
+		ClientInfo:      `{"platform":"Linux","private_ips":["192.168.1.5"]}`,
+	}
+	if err := st.CreateTicketWithSecret(ticket, HashToken("client-secret")); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	got, err := st.TicketBySecretHash(HashToken("client-secret"))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if got.ClientIP != ticket.ClientIP || got.ClientUserAgent != ticket.ClientUserAgent ||
+		!strings.Contains(got.ClientInfo, "192.168.1.5") {
+		t.Fatalf("client fields = %#v", got)
+	}
+
+	ok, err := st.MarkTicketDeleted(ticket.ID, now.Add(time.Minute))
+	if err != nil || !ok {
+		t.Fatalf("soft delete = %v, %v", ok, err)
+	}
+	if _, err := st.TicketBySecretHash(HashToken("client-secret")); err != ErrNotFound {
+		t.Fatalf("public load after delete = %v", err)
+	}
+	got, err = st.TicketByID(ticket.ID)
+	if err != nil || got.Status != "deleted" || got.ClosedAt == nil {
+		t.Fatalf("deleted ticket = %#v, %v", got, err)
+	}
+	history, err := st.RecentTicketsByStatus([]string{"closed", "expired", "spam", "deleted"}, 10)
+	if err != nil || len(history) != 1 || history[0].ID != ticket.ID {
+		t.Fatalf("history = %#v, %v", history, err)
 	}
 }
 

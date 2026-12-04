@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -19,6 +20,10 @@ type adminTicketView struct {
 	CreatedAt   string           `json:"created_at"`
 	ExpiresAt   string           `json:"expires_at"`
 	ClaimedAt   *string          `json:"claimed_at,omitempty"`
+	ClosedAt    *string          `json:"closed_at,omitempty"`
+	ClientIP    string           `json:"client_ip,omitempty"`
+	UserAgent   string           `json:"user_agent,omitempty"`
+	ClientInfo  map[string]any   `json:"client_info,omitempty"`
 	View        *viewSessionView `json:"view_session,omitempty"`
 }
 
@@ -89,6 +94,20 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request, sess *auth.
 			view.View = toViewSessionView(&vs)
 		}
 		out = append(out, view)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tickets": out})
+}
+
+func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	list, err := s.tickets.History(200)
+	if err != nil {
+		s.logger.Error("list history", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "Could not read the ticket history.")
+		return
+	}
+	out := make([]adminTicketView, 0, len(list))
+	for i := range list {
+		out = append(out, toAdminTicketView(&list[i]))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tickets": out})
 }
@@ -206,10 +225,19 @@ func toAdminTicketView(t *store.Ticket) adminTicketView {
 		Status:      t.Status,
 		CreatedAt:   t.CreatedAt.Format(time.RFC3339),
 		ExpiresAt:   t.ExpiresAt.Format(time.RFC3339),
+		ClientIP:    t.ClientIP,
+		UserAgent:   t.ClientUserAgent,
 	}
 	if t.ClaimedAt != nil {
 		v := t.ClaimedAt.Format(time.RFC3339)
 		view.ClaimedAt = &v
+	}
+	if t.ClosedAt != nil {
+		v := t.ClosedAt.Format(time.RFC3339)
+		view.ClosedAt = &v
+	}
+	if t.ClientInfo != "" {
+		_ = json.Unmarshal([]byte(t.ClientInfo), &view.ClientInfo)
 	}
 	return view
 }

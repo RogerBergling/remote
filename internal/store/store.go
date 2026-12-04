@@ -71,17 +71,20 @@ type Challenge struct {
 
 // Ticket is a public support request.
 type Ticket struct {
-	ID          string
-	PublicRef   string
-	DisplayName string
-	Issue       string
-	Status      string
-	CreatedAt   time.Time
-	ExpiresAt   time.Time
-	ClaimedAt   *time.Time
-	ClaimedBy   string
-	ClosedAt    *time.Time
-	IPHash      string
+	ID              string
+	PublicRef       string
+	DisplayName     string
+	Issue           string
+	Status          string
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
+	ClaimedAt       *time.Time
+	ClaimedBy       string
+	ClosedAt        *time.Time
+	IPHash          string
+	ClientIP        string
+	ClientUserAgent string
+	ClientInfo      string
 }
 
 // ViewSession is one admin-to-user screen-view session.
@@ -179,7 +182,10 @@ CREATE TABLE IF NOT EXISTS ticket (
     claimed_at INTEGER,
     claimed_by TEXT,
     closed_at INTEGER,
-    ip_hash TEXT NOT NULL DEFAULT ''
+    ip_hash TEXT NOT NULL DEFAULT '',
+    client_ip TEXT NOT NULL DEFAULT '',
+    client_user_agent TEXT NOT NULL DEFAULT '',
+    client_info TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_ticket_status ON ticket(status, expires_at);
 CREATE INDEX IF NOT EXISTS idx_ticket_secret ON ticket(secret_hash);
@@ -267,6 +273,18 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	if err := ensureColumn(db, "view_session", "mode", "TEXT NOT NULL DEFAULT 'webrtc'"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureColumn(db, "ticket", "client_ip", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureColumn(db, "ticket", "client_user_agent", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureColumn(db, "ticket", "client_info", "TEXT NOT NULL DEFAULT '{}'"); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -652,24 +670,33 @@ func (s *Store) ConsumeBootstrapTokenHash(hash string) error {
 	return nil
 }
 
+const ticketColumns = `id, public_ref, display_name, issue, status, created_at, expires_at,
+	claimed_at, COALESCE(claimed_by,''), closed_at, ip_hash,
+	client_ip, client_user_agent, client_info`
+
 // CreateTicketWithSecret inserts a ticket with the supplied secret hash.
 func (s *Store) CreateTicketWithSecret(t Ticket, secretHash string) error {
+	clientInfo := t.ClientInfo
+	if clientInfo == "" {
+		clientInfo = "{}"
+	}
 	_, err := s.db.Exec(
 		`INSERT INTO ticket(id, public_ref, secret_hash, display_name, issue, status,
-		 created_at, expires_at, ip_hash)
-		 VALUES(?,?,?,?,?,?,?,?,?)`,
+		 created_at, expires_at, ip_hash, client_ip, client_user_agent, client_info)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
 		t.ID, t.PublicRef, secretHash, t.DisplayName, t.Issue, t.Status,
 		t.CreatedAt.Unix(), t.ExpiresAt.Unix(), t.IPHash,
+		t.ClientIP, t.ClientUserAgent, clientInfo,
 	)
 	return err
 }
 
 // TicketBySecretHash returns a ticket matching a precomputed secret hash.
+// Soft-deleted tickets are hidden from the public ticket holder.
 func (s *Store) TicketBySecretHash(secretHash string) (Ticket, error) {
 	return s.scanTicket(s.db.QueryRow(
-		`SELECT id, public_ref, display_name, issue, status, created_at, expires_at,
-		 claimed_at, COALESCE(claimed_by,''), closed_at, ip_hash
-		 FROM ticket WHERE secret_hash = ?`, secretHash))
+		`SELECT `+ticketColumns+` FROM ticket
+		 WHERE secret_hash = ? AND status <> 'deleted'`, secretHash))
 }
 
 // TicketBySecret returns a ticket matching a raw secret hashed with SHA-256.
@@ -681,20 +708,25 @@ func (s *Store) TicketBySecret(raw string) (Ticket, error) {
 // TicketByID returns a ticket by internal ID.
 func (s *Store) TicketByID(id string) (Ticket, error) {
 	return s.scanTicket(s.db.QueryRow(
-		`SELECT id, public_ref, display_name, issue, status, created_at, expires_at,
-		 claimed_at, COALESCE(claimed_by,''), closed_at, ip_hash
-		 FROM ticket WHERE id = ?`, id))
+		`SELECT `+ticketColumns+` FROM ticket WHERE id = ?`, id))
 }
 
 // TicketsByStatus returns tickets in the given statuses, oldest first.
 func (s *Store) TicketsByStatus(statuses ...string) ([]Ticket, error) {
+	return s.ticketsByStatus(statuses, false, 0)
+}
+
+// RecentTicketsByStatus returns the newest tickets in the given statuses.
+func (s *Store) RecentTicketsByStatus(statuses []string, limit int) ([]Ticket, error) {
+	return s.ticketsByStatus(statuses, true, limit)
+}
+
+func (s *Store) ticketsByStatus(statuses []string, newestFirst bool, limit int) ([]Ticket, error) {
 	if len(statuses) == 0 {
 		return nil, nil
 	}
-	query := `SELECT id, public_ref, display_name, issue, status, created_at, expires_at,
-	 claimed_at, COALESCE(claimed_by,''), closed_at, ip_hash
-	 FROM ticket WHERE status IN (`
-	args := make([]any, 0, len(statuses))
+	query := `SELECT ` + ticketColumns + ` FROM ticket WHERE status IN (`
+	args := make([]any, 0, len(statuses)+1)
 	for i, status := range statuses {
 		if i > 0 {
 			query += ","
@@ -702,7 +734,16 @@ func (s *Store) TicketsByStatus(statuses ...string) ([]Ticket, error) {
 		query += "?"
 		args = append(args, status)
 	}
-	query += `) ORDER BY created_at ASC`
+	query += `) ORDER BY created_at `
+	if newestFirst {
+		query += `DESC`
+	} else {
+		query += `ASC`
+	}
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
 	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
@@ -729,12 +770,16 @@ func scanTicketRow(row interface{ Scan(dest ...any) error }) (Ticket, error) {
 	var created, expires int64
 	var claimed, closed sql.NullInt64
 	err := row.Scan(&t.ID, &t.PublicRef, &t.DisplayName, &t.Issue, &t.Status,
-		&created, &expires, &claimed, &t.ClaimedBy, &closed, &t.IPHash)
+		&created, &expires, &claimed, &t.ClaimedBy, &closed, &t.IPHash,
+		&t.ClientIP, &t.ClientUserAgent, &t.ClientInfo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
 	if err != nil {
 		return t, err
+	}
+	if t.ClientInfo == "" {
+		t.ClientInfo = "{}"
 	}
 	t.CreatedAt = time.Unix(created, 0).UTC()
 	t.ExpiresAt = time.Unix(expires, 0).UTC()
@@ -787,8 +832,22 @@ func (s *Store) MarkTicketSpam(id string, at time.Time) (bool, error) {
 	return n == 1, nil
 }
 
+// MarkTicketDeleted hides a ticket from public access while retaining it and
+// its messages for the admin history.
+func (s *Store) MarkTicketDeleted(id string, at time.Time) (bool, error) {
+	res, err := s.db.Exec(
+		`UPDATE ticket SET status = 'deleted', closed_at = COALESCE(closed_at, ?)
+		 WHERE id = ? AND status <> 'deleted'`, at.Unix(), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
 // DeleteTicket permanently deletes a ticket and its messages/sessions via the
-// foreign-key cascade.
+// foreign-key cascade. This is retained for maintenance, not the admin Delete
+// action, which uses MarkTicketDeleted so history remains available.
 func (s *Store) DeleteTicket(id string) (bool, error) {
 	res, err := s.db.Exec(`DELETE FROM ticket WHERE id = ?`, id)
 	if err != nil {

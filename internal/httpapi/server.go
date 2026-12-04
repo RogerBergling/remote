@@ -140,6 +140,7 @@ func (s *Server) adminMux() *http.ServeMux {
 	mux.HandleFunc("POST /admin/api/logout", s.withAdmin(s.handleLogout))
 	mux.HandleFunc("POST /admin/api/email/test", s.withAdmin(s.handleEmailTest))
 	mux.HandleFunc("GET /admin/api/queue", s.withAdmin(s.handleQueue))
+	mux.HandleFunc("GET /admin/api/history", s.withAdmin(s.handleHistory))
 	mux.HandleFunc("POST /admin/api/tickets/{id}/claim", s.withAdmin(s.handleClaim))
 	mux.HandleFunc("POST /admin/api/tickets/{id}/close", s.withAdmin(s.handleClose))
 	mux.HandleFunc("POST /admin/api/tickets/{id}/spam", s.withAdmin(s.handleSpam))
@@ -515,24 +516,38 @@ func (s *Server) clearChallengeCookie(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setTicketCookie(w http.ResponseWriter, r *http.Request, raw string) {
-	s.setManagedCookie(w, r, "remote_ticket", raw, "/", 3600)
+	// A session cookie: closing the browser discards the ticket. The admin
+	// history is the durable record, not the user's browser.
+	s.setManagedCookie(w, r, "remote_ticket", raw, "/", 0)
 }
 
 func (s *Server) clearTicketCookie(w http.ResponseWriter, r *http.Request) {
 	s.clearManagedCookie(w, r, "remote_ticket", "/")
 }
 
-func (s *Server) ipHash(r *http.Request) string {
+func (s *Server) clientIP(r *http.Request) string {
 	ip := remoteIP(r)
+	peer := net.ParseIP(ip)
+	if peer != nil && !peer.IsLoopback() && !peer.IsPrivate() {
+		return ip
+	}
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		peer := net.ParseIP(remoteIP(r))
-		if peer != nil && (peer.IsLoopback() || peer.IsPrivate()) {
-			if first := strings.TrimSpace(strings.Split(xff, ",")[0]); first != "" {
-				ip = first
-			}
+		first := strings.TrimSpace(strings.Split(xff, ",")[0])
+		if host, _, err := net.SplitHostPort(first); err == nil {
+			first = host
+		}
+		if net.ParseIP(first) != nil {
+			return first
 		}
 	}
-	return s.hashValue(ip)
+	if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(realIP) != nil {
+		return realIP
+	}
+	return ip
+}
+
+func (s *Server) ipHash(r *http.Request) string {
+	return s.hashValue(s.clientIP(r))
 }
 
 func (s *Server) uaHash(r *http.Request) string {

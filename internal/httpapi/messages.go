@@ -56,6 +56,7 @@ func (s *Server) handleUserMessages(w http.ResponseWriter, r *http.Request) {
 	messages, err := s.tickets.UserMessages(secret, parseAfter(r))
 	if err != nil {
 		if errors.Is(err, tickets.ErrNotFound) {
+			s.clearTicketCookie(w, r)
 			writeError(w, http.StatusNotFound, "not_found", "No open ticket in this browser.")
 			return
 		}

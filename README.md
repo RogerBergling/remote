@@ -2,30 +2,29 @@
 
 # Remote
 
-**Remote support for humans and machines, without giving the internet a path
-into the broker.**
+**Remote support for humans, without giving the internet a path into the
+broker.**
 
-**Status:** Phase 2 · 2026-12-03 · password admin login with optional passkeys,
+**Status:** Phase 2 · 2026-12-04 · password admin login with optional passkeys,
 tickets, queue, audit, view-only WebRTC, a 443-only screen relay, ticket chat,
-live ticket/queue/chat updates, TURN, public demo mode, new-ticket SMTP email,
-and Linux/Windows agent
-preview downloads are implemented. The full-control agent is next.
+live ticket/queue/chat updates, TURN, public demo mode, and new-ticket SMTP
+email. Support is view-only; full remote control and the client-agent roadmap
+have been removed.
 
 Remote is a self-hosted support portal at `https://remote.bergling.net`. A user
 opens the site, creates a support ticket, and waits. The single administrator
 sees the queue, claims a ticket, and starts a session only after the user
 consents.
 
-There are two lanes:
+There is one lane:
 
 | Lane | User software | What the admin gets |
 | --- | --- | --- |
-| **Support View** | None. A normal browser. | View-only screen share, chat. |
-| **Support Control** | A custom Linux/Windows agent (preview). | SSH/VNC access now; native capture/input later. |
+| **Support View** | None. A normal browser. | View-only screen share, chat, connection details. |
 
-The same agent connects the administrator's own machines outbound to the
-broker. No machine accepts an inbound connection from the internet, and the
-broker itself is never a remote-control target.
+No agent installs, no inbound client ports, no keyboard or mouse injection, and
+no remote-control target. The administrator only views a screen the user chose
+to share.
 
 ---
 
@@ -35,13 +34,8 @@ broker itself is never a remote-control target.
 | --- | --- |
 | ![Public support page](docs/screenshots/public.png) | ![Admin queue and chat](docs/screenshots/admin.png) |
 
-| Remote client downloads |
-| --- |
-| ![Linux and Windows remote client downloads](docs/screenshots/client.png) |
-
 All screenshots are from the running app with a test ticket. They show the
-current Phase 2 UI, including Windows agent downloads and ticket spam/delete
-actions.
+current Phase 2 UI, including the admin history and ticket actions.
 
 ---
 
@@ -49,9 +43,9 @@ actions.
 
 | # | Decision |
 | --- | --- |
-| 1 | No-install users are **view-only**. Full control requires the agent. |
+| 1 | No-install users are **view-only**. Full remote control is out of scope. |
 | 2 | One origin: `https://remote.bergling.net`. The public portal is at `/`; the admin plane is at `/admin` on the same origin. HAProxy routes `/admin` to the admin listener and can add source-IP ACLs. Password login works everywhere; an optional passkey uses RP ID `remote.bergling.net`. |
-| 3 | The agent is custom from day one, for Linux, and does not require an installer: one static binary, optional systemd user unit. |
+| 3 | Ticket and connection details are retained for the admin history; the public browser gets a session-only ticket cookie. |
 | 4 | One administrator. Username + password by default; passkeys are optional and can be added later. No RBAC. |
 
 The hard boundary is deliberate: a normal browser cannot inject keyboard and
@@ -67,8 +61,7 @@ Internet, inbound 443/tcp only
 │
 ├── remote.bergling.net       one origin
 │   ├── /                     public app: tickets, waiting room, screen share
-│   └── /admin                admin app: login, queue, control
-├── agent.bergling.net        outbound mTLS/WSS from agents
+│   └── /admin                admin app: login, queue, history
 └── turn.bergling.net         TURN/TLS 443 for WebRTC relay
 
 Edge (HAProxy or Caddy)
@@ -76,7 +69,7 @@ Edge (HAProxy or Caddy)
   plain HTTP only to the private Docker network
 
 Private network
-  public-app · admin-app · signaling · agent-gateway · SQLite · coturn
+  public-app · admin-app · signaling · SQLite · coturn
 ```
 
 Read [docs/architecture.md](docs/architecture.md) for the full design,
@@ -101,16 +94,18 @@ hostname remains an option but is not required.
 - Single-admin bootstrap with a one-time URL and a password.
 - Username + password login; optional WebAuthn passkeys and passkey step-up.
 - Changing the admin password and adding passkeys from the dashboard.
-- Admin queue with claim, close, spam, and permanent delete actions. Delete
-  cascades the ticket's chat and view sessions.
+- Admin queue with claim, close, spam, and delete actions. Closed, expired,
+  spam, and deleted tickets move to a separate admin History tab.
+- Each ticket records the observed client IP, user agent, and best-effort
+  browser/connection details for the admin.
 - SQLite persistence with WAL, audit events, and ticket events.
 - Separate public and admin listeners, `Path=/admin` cookies, CSRF checks,
   Origin checks, rate limits, strict security headers.
 - HAProxy example for one origin with `/admin` path routing.
 
-WebRTC screen sharing, chat, and TURN credential issuance are now implemented
-too; see [Phase 2 implemented](#phase-2-implemented). Full control and the
-agent's enrollment/tunnel path are not.
+WebRTC screen sharing, chat, TURN credential issuance, and the 443 relay are
+implemented too; see [Phase 2 implemented](#phase-2-implemented). Full remote
+control is not part of the product.
 
 ---
 
@@ -137,8 +132,12 @@ agent's enrollment/tunnel path are not.
 - TURN REST credentials are issued from `TURN_SECRET`; coturn verifies them.
 - Either side can end the view; disconnects and ticket closure end it too.
 - Session state is stored in SQLite and audited.
+- The admin can open a screen in fullscreen while watching.
+- Closed and deleted tickets remain available in the admin History tab. The
+  public browser gets a session-only ticket cookie and returns to a fresh form
+  once the ticket is no longer open.
 
-Full control and the agent's control channel are not implemented yet.
+Full remote control is not implemented and is no longer planned.
 
 ---
 
@@ -148,30 +147,22 @@ Full control and the agent's control channel are not implemented yet.
 - The admin logs in with a username/password or an optional passkey, sees the
   queue, and claims a ticket.
 - The user explicitly consents to share a screen, window, or tab. The admin
-  gets a view-only WebRTC stream and chat.
-- Full control uses the Linux/Windows agent: outbound-only, Ed25519 device
-  identity, signed updates, explicit capabilities, visible consent.
-- The admin's own Linux machines enroll once and appear in the device list. No
-  port forwarding, no inbound firewall rules.
-- Every auth event, ticket transition, session start/end, and agent enrollment
-  is audited.
-- The broker never appears as a target, and users have no route to the admin
-  plane.
+  gets a view-only WebRTC stream or the 443 relay, plus chat.
+- Every auth event, ticket transition, and session start/end is audited.
+- Users have no route to the admin plane.
 
 ## What it will not do
 
-- It will not give full desktop control with nothing installed on the user's
-  machine.
+- It will not provide full remote control, keyboard/mouse injection, SSH, RDP,
+  VNC, or file transfer.
+- It will not install or run a client agent on the user's machine.
 - It will not expose SSH, RDP, VNC, or a database directly to the internet.
 - It will not proxy arbitrary host/port pairs.
-- It will not install an agent on the broker host.
 - It does not provide email or SMS recovery. A lost password requires
   host-level intervention.
 - It does not provide recovery codes or an automated break-glass path. The
   password or a second passkey is the fallback.
 - It does not record sessions.
-- It will not support macOS agents in v1. Windows is published as a preview
-  binary while the control channel is still Phase 3.
 - It will not support mobile-browser screen capture in v1.
 
 ---
@@ -194,23 +185,6 @@ under **Packages → support → Package settings**.
 
 See [docs/deployment.md](docs/deployment.md) for the production Compose file,
 updates, backups, TURN, and the demo instance.
-
-## Remote client
-
-The public page has a **Remote client** card. It links to the latest GitHub
-release, so a new agent build does not require rebuilding the container:
-
-```text
-https://github.com/RogerBergling/support/releases/latest
-https://github.com/RogerBergling/support/releases/latest/download/remote-agent-linux-amd64
-https://github.com/RogerBergling/support/releases/latest/download/remote-agent-linux-arm64
-https://github.com/RogerBergling/support/releases/latest/download/remote-agent-windows-amd64.exe
-https://github.com/RogerBergling/support/releases/latest/download/SHA256SUMS
-```
-
-The agent is a **Phase 3 preview**. Support View needs no client; the agent's
-enrollment, outbound tunnel, and full-control paths are not implemented yet.
-See [docs/agent.md](docs/agent.md).
 
 ---
 
@@ -333,7 +307,9 @@ directly if delivery fails.
 3. The admin confirms with a fresh password or passkey step-up.
 4. The user clicks **Share screen** and picks a screen, window, or tab in the
    browser's picker.
-5. Video appears in the admin page. Chat is available both ways.
+5. Video appears in the admin page. Chat is available both ways. The admin can
+   click **Fullscreen** to watch the shared screen without the dashboard around
+   it.
 6. Either side ends the view; closing the ticket or losing the connection also
    ends it.
 
@@ -341,6 +317,11 @@ The user can stop sharing at any time. The admin has no input channel. Use
 **Relay view** when the user's network blocks UDP or when no TURN server is
 available. Relay mode sends about 3–8 Mbps at 6–8 frames per second with a
 1280-pixel-wide JPEG, so it is a fallback, not the quality lane.
+
+The public ticket cookie is session-only. Closing the browser ends the user's
+ticket session; once a ticket is closed, expired, spam, or deleted, the public
+page clears the cookie and returns to a fresh request form. Only the admin
+History tab retains those tickets.
 
 Both pages must be loaded over HTTPS or `localhost`. On plain HTTP, the browser
 blocks `getDisplayMedia` and screen sharing cannot start, even though password
@@ -358,6 +339,20 @@ TURN_FORCE_RELAY=false
 ```
 
 See [deploy/turn](deploy/turn).
+
+### Ticket history and client details
+
+The admin queue shows only open tickets. A separate **History** tab lists the
+newest closed, expired, spam, and deleted tickets. **Delete** now moves a ticket
+to History instead of erasing it; the public browser can no longer access it,
+but the admin can still open its details.
+
+Each ticket stores the client IP observed by the app (using the trusted proxy's
+`X-Forwarded-For`/`X-Real-IP`), the request user agent, and best-effort browser
+details collected by the public page: platform, language, timezone, screen and
+viewport, hardware, connection hints, WebGL renderer, and local IP addresses if
+the browser exposes them. Browsers that hide local addresses behind mDNS show a
+note instead. These details are visible only to the admin.
 
 ### Ticket chat
 
@@ -440,22 +435,20 @@ TURN runs separately from the app container. See [deploy/turn](deploy/turn).
 | Layer | Choice | Why |
 | --- | --- | --- |
 | Server | Go, standard library + small packages | Single static binary, strong crypto/concurrency |
-| Agent | Go, static Linux binary | Same language, cross-compilation, no installer |
 | Frontend | Server-rendered HTML + small ES modules | No framework or build step required |
 | Database | SQLite WAL | Single self-hosted node; simple, reliable backups |
 | Edge | HAProxy or Caddy | Existing operational experience; TLS and SNI |
 | TURN | coturn | Proven WebRTC relay; TURN/TLS on 443 |
 | Email | SMTP, default port 25 | New-ticket notifications; optional auth/STARTTLS |
-| Optional gateway | Apache Guacamole/guacd | RDP/VNC/SSH in the browser without a custom codec |
 | Packaging | Docker Compose + GHCR | Same deployment style as the other projects |
 
 `deploy/haproxy.cfg` is the primary edge example. It terminates TLS for the
 single origin, routes `/admin` to the admin listener, and includes an optional
 source-IP ACL for internal-only admin access.
 
-Phase 2 now includes SQLite, password/passkey login, step-up, tickets, the
-queue, audit events, view-only WebRTC, chat, and TURN credential issuance. The
-full-control agent is the next implementation phase.
+Phase 2 includes SQLite, password/passkey login, step-up, tickets, history,
+audit events, view-only WebRTC, the 443 relay, chat, and TURN credential
+issuance.
 
 ---
 
@@ -463,26 +456,23 @@ full-control agent is the next implementation phase.
 
 ```text
 cmd/remote/                 server entrypoint (exists)
-cmd/agent/                  Linux/Windows agent CLI (exists, Phase 3 network)
 internal/auth/              WebAuthn, sessions, step-up, recovery (exists)
 internal/tickets/           ticket state machine, expiry, rate limits (exists)
 internal/view/              WebRTC signaling, consent, chat hub (exists)
 internal/events/            live update broker for SSE (exists)
 internal/notify/            new-ticket SMTP notifications (exists)
-internal/agentgw/           outbound agent gateway, device registry (Phase 3)
 internal/store/             SQLite schema and migrations (exists)
 internal/config/            environment and origin validation (exists)
 internal/httpapi/           routes, middleware, CSRF, headers (exists)
 internal/version/           build metadata (exists)
 web/                        embedded pages, CSS, favicon (exists)
 deploy/                     HAProxy edge, Caddy example, cert and TURN notes
-docs/                       architecture, threat model, protocol
+docs/                       architecture, threat model, deployment
 compose.yaml
 compose.prod.yaml
 Dockerfile
 .env.example
-docs/                       architecture, threat model, deployment, agent
-.github/workflows/          CI, GHCR publish, agent release (exists)
+.github/workflows/          CI and GHCR publish (exists)
 ```
 
 ---
@@ -519,14 +509,12 @@ docs/                       architecture, threat model, deployment, agent
   silently.
 - Demo mode is a separate instance with its own database; the banner warns
   visitors that messages are visible to the operator.
-- The agent dials out; the broker accepts no inbound control connections.
-- Targets are enrolled agent IDs, not arbitrary `host:port` values.
+- No keyboard or mouse channel exists; the product is view-only.
 - TURN denies loopback, RFC1918, link-local, and metadata peers.
 - Containers run non-root, read-only, with all capabilities dropped, no Docker
   socket, and `no-new-privileges`.
 - Strict CSP, HSTS, frame denial, no third-party scripts.
-- Audit events exist now. Kill switch, encrypted backups, and signed agent
-  updates are planned with the session and agent phases.
+- Audit events exist now. Kill switch and encrypted backups are planned.
 
 See [docs/threat-model.md](docs/threat-model.md) for the full model and the
 acceptance tests. Report vulnerabilities privately; see
@@ -575,11 +563,10 @@ admin origin is rejected at startup unless `ALLOW_INSECURE_ADMIN_ORIGIN=true`.
 Requires Go 1.26 or newer.
 
 ```bash
-make build          # bin/remote and bin/remote-agent
+make build          # bin/remote
 make check          # gofmt, vet, tests
 go test -race ./...
 go run ./cmd/remote
-go run ./cmd/agent version
 ```
 
 The repository is expected to be verified with `git-create` before pushing, as

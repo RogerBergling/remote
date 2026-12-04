@@ -10,42 +10,39 @@
 
 ## 1. Scope
 
-Remote is a self-hosted support portal and session broker.
+Remote is a self-hosted, view-only support portal and session broker.
 
 A user opens the public site, creates a support ticket, and waits. The single
 administrator sees the queue, claims a ticket, and starts a session only after
-the user consents. Two session lanes exist:
+the user consents.
 
 | Lane | User software | What the admin gets |
 | --- | --- | --- |
-| **Support View** | None. A normal browser. | View-only screen share, chat. |
-| **Support Control** | The custom Linux/Windows agent. | Full keyboard/mouse control or SSH/VNC/RDP through the agent. |
+| **Support View** | None. A normal browser. | View-only screen share, chat, connection details. |
 
-The public site is also the control plane for the administrator's own machines.
-Those machines run the same agent outbound-only; no inbound ports are opened.
+Full remote control, keyboard/mouse injection, and the client-agent gateway
+have been removed from the product scope. Later sections that describe the
+agent architecture are retained as historical design notes only.
 
 ### Agreed decisions
 
-1. **No-install users are view-only.** Full remote control requires the agent.
+1. **Users are view-only.** There is no full-control lane.
 2. **One origin.** `https://remote.bergling.net` serves the public portal at `/`
    and the admin plane at `/admin`. HAProxy routes `/admin` to the admin
    listener and may add source-IP ACLs. One passkey with RP ID
    `remote.bergling.net` works inside and outside. A separate admin origin is
    still supported, but not required.
-3. **The agent is custom from day one, for Linux, and does not require an
-   installer.** It is a single static binary. An optional systemd user unit is
-   a convenience, not a requirement.
-4. **Single administrator.** One admin account with a local password; passkeys
+3. **Single administrator.** One admin account with a local password; passkeys
    are optional. No RBAC.
 
 ### Non-goals for v1
 
+- Full remote control, keyboard/mouse injection, SSH/VNC/RDP, or file transfer.
+- Client agents on user machines.
 - Multi-tenant organisations, teams, roles, or per-customer branding.
-- Windows and macOS agents. The protocol is portable; the first agent is Linux.
 - Mobile browser screen capture. The Support View lane is desktop-first.
-- Unattended access to a customer machine without the agent.
-- Arbitrary host/port proxying. Targets are enrolled agents only.
-- A built-in file manager, printer redirection, or wake-on-LAN.
+- Unattended access to a user machine.
+- Arbitrary host/port proxying.
 - Recording. It is not implemented; if added, it must be opt-in and visible.
 
 ---
@@ -338,13 +335,14 @@ waiting ──claim──> claimed ──consent──> active ──end──> 
 
 ### 7.4 Abuse controls
 
-- Per-IP: 3 open tickets, 1 new ticket per 10 minutes.
+- Per-IP: 3 open tickets, 1 new ticket per 30 seconds.
 - Global: 20 open tickets, queue full returns a friendly retry page.
 - Optional proof-of-work challenge if spam appears; CAPTCHA only as a last
   resort and only with a privacy-respecting provider.
 - Tickets expire automatically; no ticket is a persistent account.
-- Admin can mark a ticket as spam or permanently delete it. Delete ends any
-  live view and cascades chat, view sessions, and ticket events.
+- Admin can mark a ticket as spam or delete it. Delete ends any live view and
+  moves the ticket to admin History; chat/view rows are retained for the admin
+  record. The public browser loses access immediately.
 - Chat text is escaped and size-limited. File transfer is off in v1.
 
 ---
@@ -673,9 +671,9 @@ These are non-negotiable; tests should assert them.
 | --- | --- | --- |
 | **0. Design** | Architecture, threat model, decisions | Complete |
 | **1. Foundation** | Server, config, SQLite, admin passkey, tickets, queue, audit | Implemented |
-| **2. Support View** | WebRTC, TURN, 443 relay, chat, consent | Implemented |
-| **3. Agent v1** | Enroll, outbound WSS, SSH/VNC tunnel, device list | Planned |
-| **4. Full Control** | Native capture/input or RDP/Guacamole; one-time agent | Planned |
+| **2. Support View** | WebRTC, TURN, 443 relay, chat, consent, history, client details, fullscreen | Implemented |
+| **3. Agent v1** | Enroll, outbound WSS, SSH/VNC tunnel, device list | Removed from scope |
+| **4. Full Control** | Native capture/input or RDP/Guacamole; one-time agent | Removed from scope |
 | **5. Hardening** | Recording, retention, alerting, load/abuse tests | Planned |
 
 ---

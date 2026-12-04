@@ -166,10 +166,6 @@ a:hover {
   color: var(--accent);
 }
 
-.client-card {
-  margin-top: 2.5rem;
-}
-
 @media (max-width: 560px) {
   .header-link {
     display: none;
@@ -594,10 +590,86 @@ textarea:focus {
   align-items: center;
   gap: 0.8rem;
   margin: 2rem 0 1rem;
+  flex-wrap: wrap;
+}
+
+.queue-title {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-right: auto;
 }
 
 .queue-head h2 {
   font-size: 1.3rem;
+}
+
+.queue-head .button-row {
+  margin: 0;
+}
+
+.view-stage {
+  margin-top: 1rem;
+}
+
+.view-stage .preview {
+  margin-top: 0;
+}
+
+.view-stage:fullscreen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100vw;
+  height: 100vh;
+  background: #000;
+}
+
+.view-stage:fullscreen .preview {
+  width: auto;
+  max-width: 100vw;
+  max-height: 100vh;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.details-card {
+  width: min(760px, 100%);
+}
+
+.details-body {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.8rem;
+}
+
+.detail-row {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 0.8rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.detail-key {
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.detail-value {
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 600px) {
+  .detail-row {
+    grid-template-columns: 1fr;
+    gap: 0.15rem;
+  }
 }
 
 .queue-list {

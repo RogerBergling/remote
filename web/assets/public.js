@@ -53,6 +53,132 @@
   let refreshQueued = false;
   const seenMessages = new Set();
 
+  function isPrivateAddress(address) {
+    if (!address) return false;
+    if (address.includes(":")) {
+      const lower = address.toLowerCase();
+      return lower.startsWith("fc") || lower.startsWith("fd") ||
+        lower.startsWith("fe80") || lower.startsWith("::1");
+    }
+    const parts = address.split(".").map(Number);
+    if (parts.length !== 4 || parts.some((part) => Number.isNaN(part))) return false;
+    return parts[0] === 10 ||
+      (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
+      (parts[0] === 192 && parts[1] === 168) ||
+      (parts[0] === 169 && parts[1] === 254) ||
+      (parts[0] === 127) ||
+      (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127);
+  }
+
+  function collectLocalIPs() {
+    return new Promise((resolve) => {
+      if (!window.RTCPeerConnection) {
+        resolve([]);
+        return;
+      }
+      let pc = null;
+      let finished = false;
+      const addresses = new Set();
+      const timer = setTimeout(finish, 1500);
+
+      function finish() {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        if (pc) {
+          try {
+            pc.close();
+          } catch {
+            // Ignore close errors.
+          }
+        }
+        resolve([...addresses]);
+      }
+
+      try {
+        pc = new RTCPeerConnection({ iceServers: [] });
+        pc.createDataChannel("probe");
+        pc.onicecandidate = (event) => {
+          if (!event.candidate) {
+            finish();
+            return;
+          }
+          let address = event.candidate.address || "";
+          if (!address) {
+            const parts = event.candidate.candidate.trim().split(/\s+/);
+            address = parts[4] || "";
+          }
+          if (isPrivateAddress(address)) addresses.add(address);
+        };
+        pc.createOffer()
+          .then((offer) => pc.setLocalDescription(offer))
+          .catch(finish);
+      } catch {
+        finish();
+      }
+    });
+  }
+
+  async function collectClientInfo() {
+    const info = {};
+    try {
+      info.user_agent = navigator.userAgent;
+      info.platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+      info.language = navigator.language || "";
+      info.languages = (navigator.languages || []).join(", ");
+      info.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+      info.screen = `${screen.width}x${screen.height}`;
+      info.available_screen = `${screen.availWidth}x${screen.availHeight}`;
+      info.viewport = `${window.innerWidth}x${window.innerHeight}`;
+      info.pixel_ratio = window.devicePixelRatio;
+      info.color_depth = screen.colorDepth;
+      info.orientation = screen.orientation ? screen.orientation.type : "";
+      info.hardware_concurrency = navigator.hardwareConcurrency || 0;
+      info.device_memory_gb = navigator.deviceMemory || 0;
+      info.max_touch_points = navigator.maxTouchPoints || 0;
+      info.cookie_enabled = navigator.cookieEnabled;
+      info.online = navigator.onLine;
+      info.webdriver = navigator.webdriver;
+      info.do_not_track = navigator.doNotTrack || window.doNotTrack || "";
+      info.pdf_viewer = navigator.pdfViewerEnabled;
+      info.reduced_motion = window.matchMedia
+        ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        : false;
+      if (navigator.userAgentData && navigator.userAgentData.brands) {
+        info.ua_brands = navigator.userAgentData.brands.map((brand) => `${brand.brand} ${brand.version}`).join(", ");
+        info.ua_mobile = navigator.userAgentData.mobile;
+      }
+      const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if (connection) {
+        info.connection_type = connection.effectiveType || "";
+        info.connection_downlink = connection.downlink || 0;
+        info.connection_rtt = connection.rtt || 0;
+        info.connection_save_data = connection.saveData;
+      }
+      try {
+        const canvas = document.createElement("canvas");
+        const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+        if (gl) {
+          const debug = gl.getExtension("WEBGL_debug_renderer_info");
+          info.webgl_vendor = debug ? gl.getParameter(debug.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
+          info.webgl_renderer = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+        }
+      } catch {
+        // WebGL details are optional.
+      }
+      const privateIPs = await collectLocalIPs();
+      info.private_ips = privateIPs;
+      info.private_ip_note = privateIPs.length
+        ? ""
+        : "Not exposed by this browser (mDNS or privacy settings).";
+    } catch {
+      // Return whatever was collected before an unsupported API failed.
+    }
+    return info;
+  }
+
+  const clientInfoPromise = collectClientInfo();
+
   function show(node, visible) {
     node.hidden = !visible;
   }
@@ -633,9 +759,15 @@
     const button = form.querySelector("button[type=submit]");
     button.disabled = true;
     try {
+      let clientInfo = {};
+      try {
+        clientInfo = await clientInfoPromise;
+      } catch {
+        clientInfo = {};
+      }
       const ticket = await api("/api/tickets", {
         method: "POST",
-        body: JSON.stringify({ display_name: displayName, issue }),
+        body: JSON.stringify({ display_name: displayName, issue, client_info: clientInfo }),
       });
       form.reset();
       renderTicket(ticket);

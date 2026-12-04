@@ -19,9 +19,18 @@
   const queueList = el("queue-list");
   const queueEmpty = el("queue-empty");
   const queueCount = el("queue-count");
+  const queueTitle = el("queue-title");
+  const tabOpen = el("tab-open");
+  const tabHistory = el("tab-history");
+  const detailsModal = el("details-modal");
+  const detailsTitle = el("details-title");
+  const detailsBody = el("details-body");
+  const detailsClose = el("details-close");
   const adminIdentity = el("admin-identity");
   const adminBadge = el("admin-badge");
   const viewSection = el("view-section");
+  const viewStage = el("view-stage");
+  const fullscreenButton = el("fullscreen-view");
   const viewTitle = el("view-title");
   const viewStatus = el("view-status");
   const viewTicket = el("view-ticket");
@@ -57,6 +66,7 @@
   let viewState = null;
   let pendingCandidates = [];
   let chatState = null;
+  let currentTab = "open";
   let hasPassword = false;
   let passkeyCount = 0;
   let stepUpFresh = false;
@@ -302,6 +312,7 @@
         ? "Passkeys are optional. They require a browser and origin that support WebAuthn."
         : "This browser does not support passkeys. Use your password.";
       show(dashboardSection, true);
+      setTabState();
       await refreshQueue();
       startPolling();
     } catch (error) {
@@ -313,22 +324,34 @@
     }
   }
 
+  function setTabState() {
+    const history = currentTab === "history";
+    tabOpen.className = history ? "button button-secondary" : "button";
+    tabHistory.className = history ? "button" : "button button-secondary";
+    tabOpen.setAttribute("aria-selected", String(!history));
+    tabHistory.setAttribute("aria-selected", String(history));
+    queueTitle.textContent = history ? "Ticket history" : "Open tickets";
+  }
+
   async function refreshQueue() {
     if (refreshing) {
       queueRefreshQueued = true;
       return;
     }
     refreshing = true;
+    const history = currentTab === "history";
     try {
-      const data = await api("/admin/api/queue");
+      const data = await api(history ? "/admin/api/history" : "/admin/api/queue");
       const tickets = data.tickets || [];
-      renderQueue(tickets);
+      renderQueue(tickets, history);
       setError(dashboardError, "");
-      if (chatState && !tickets.some((ticket) => ticket.id === chatState.ticketId)) {
-        closeTicketChat();
-      }
-      if (viewState && viewState.ticket && !tickets.some((ticket) => ticket.id === viewState.ticket.id)) {
-        cleanupView("Ticket is no longer open", "The view was ended.");
+      if (!history) {
+        if (chatState && !tickets.some((ticket) => ticket.id === chatState.ticketId)) {
+          closeTicketChat();
+        }
+        if (viewState && viewState.ticket && !tickets.some((ticket) => ticket.id === viewState.ticket.id)) {
+          cleanupView("Ticket is no longer open", "The view was ended.");
+        }
       }
     } catch (error) {
       if (error.status === 401) {
@@ -458,7 +481,11 @@
     show(adminVideo, false);
     show(adminCanvas, false);
     show(adminChat, false);
+    show(fullscreenButton, false);
     endViewButton.hidden = true;
+    if (document.fullscreenElement === viewStage) {
+      document.exitFullscreen().catch(() => {});
+    }
     if (title) {
       show(viewSection, true);
       viewTitle.textContent = title;
@@ -488,6 +515,7 @@
         : new MediaStream([event.track]);
       adminVideo.srcObject = stream;
       show(adminVideo, true);
+      show(fullscreenButton, true);
       setViewStatus("connected", false);
       viewTicket.textContent = `Ticket ${ticket.reference} · ${ticket.display_name}`;
     };
@@ -525,6 +553,7 @@
       bitmap.close();
       show(adminCanvas, true);
       show(adminVideo, false);
+      show(fullscreenButton, true);
       setViewStatus("connected", false);
     } catch {
       // Drop a corrupt frame; the next one will arrive shortly.
@@ -730,6 +759,7 @@
     show(adminVideo, false);
     show(adminCanvas, false);
     show(adminChat, false);
+    show(fullscreenButton, false);
 
     const attempt = async () => api(`/admin/api/tickets/${encodeURIComponent(ticket.id)}/view`, {
       method: "POST",
@@ -780,9 +810,12 @@
     cleanupView("Screen view ended", "The user was notified.");
   }
 
-  function renderQueue(tickets) {
+  function renderQueue(tickets, history) {
     queueList.replaceChildren();
     queueCount.textContent = String(tickets.length);
+    queueEmpty.textContent = history
+      ? "No closed, expired, spam, or deleted tickets yet."
+      : "No open tickets right now.";
     show(queueEmpty, tickets.length === 0);
 
     for (const ticket of tickets) {
@@ -811,70 +844,133 @@
 
       const meta = document.createElement("p");
       meta.className = "meta";
-      meta.textContent = `Created ${formatDate(ticket.created_at)} · Expires ${formatDate(ticket.expires_at)}`;
+      const closed = ticket.closed_at ? ` · Closed ${formatDate(ticket.closed_at)}` : "";
+      const ip = ticket.client_ip ? ` · IP ${ticket.client_ip}` : "";
+      meta.textContent = history
+        ? `Created ${formatDate(ticket.created_at)}${closed}${ip}`
+        : `Created ${formatDate(ticket.created_at)} · Expires ${formatDate(ticket.expires_at)}${ip}`;
 
       const actions = document.createElement("div");
       actions.className = "button-row";
 
-      if (ticket.status === "waiting" || ticket.status === "claimed") {
-        const chat = document.createElement("button");
-        chat.type = "button";
-        chat.className = "button button-secondary";
-        chat.textContent = "Chat";
-        chat.addEventListener("click", () => openTicketChat(ticket));
-        actions.append(chat);
+      const details = document.createElement("button");
+      details.type = "button";
+      details.className = "button button-secondary";
+      details.textContent = "Details";
+      details.addEventListener("click", () => showTicketDetails(ticket));
+      actions.append(details);
 
-        const spam = document.createElement("button");
-        spam.type = "button";
-        spam.className = "button button-secondary";
-        spam.textContent = "Spam";
-        spam.addEventListener("click", () => markSpam(ticket.id, spam));
-        actions.append(spam);
+      if (!history) {
+        if (ticket.status === "waiting" || ticket.status === "claimed") {
+          const chat = document.createElement("button");
+          chat.type = "button";
+          chat.className = "button button-secondary";
+          chat.textContent = "Chat";
+          chat.addEventListener("click", () => openTicketChat(ticket));
+          actions.append(chat);
 
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.className = "button button-secondary";
-        remove.textContent = "Delete";
-        remove.addEventListener("click", () => deleteTicket(ticket.id, remove));
-        actions.append(remove);
-      }
+          const spam = document.createElement("button");
+          spam.type = "button";
+          spam.className = "button button-secondary";
+          spam.textContent = "Spam";
+          spam.addEventListener("click", () => markSpam(ticket.id, spam));
+          actions.append(spam);
 
-      if (ticket.status === "waiting") {
-        const claim = document.createElement("button");
-        claim.type = "button";
-        claim.className = "button";
-        claim.textContent = "Claim ticket";
-        claim.addEventListener("click", () => claimTicket(ticket.id, claim));
-        actions.append(claim);
-      }
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "button button-secondary";
+          remove.textContent = "Delete";
+          remove.addEventListener("click", () => deleteTicket(ticket.id, remove));
+          actions.append(remove);
+        }
 
-      if (ticket.status === "claimed") {
-        const viewButton = document.createElement("button");
-        viewButton.type = "button";
-        viewButton.className = "button";
-        viewButton.textContent = ticket.view_session ? "Open view" : "View screen";
-        viewButton.addEventListener("click", () => startView(ticket, "webrtc"));
-        actions.append(viewButton);
+        if (ticket.status === "waiting") {
+          const claim = document.createElement("button");
+          claim.type = "button";
+          claim.className = "button";
+          claim.textContent = "Claim ticket";
+          claim.addEventListener("click", () => claimTicket(ticket.id, claim));
+          actions.append(claim);
+        }
 
-        const relayButton = document.createElement("button");
-        relayButton.type = "button";
-        relayButton.className = "button button-secondary";
-        relayButton.textContent = "Relay view";
-        relayButton.title = "View through the app over 443; no TURN required";
-        relayButton.addEventListener("click", () => startView(ticket, "relay"));
-        actions.append(relayButton);
+        if (ticket.status === "claimed") {
+          const viewButton = document.createElement("button");
+          viewButton.type = "button";
+          viewButton.className = "button";
+          viewButton.textContent = ticket.view_session ? "Open view" : "View screen";
+          viewButton.addEventListener("click", () => startView(ticket, "webrtc"));
+          actions.append(viewButton);
 
-        const close = document.createElement("button");
-        close.type = "button";
-        close.className = "button button-secondary";
-        close.textContent = "Close ticket";
-        close.addEventListener("click", () => closeTicket(ticket.id, close));
-        actions.append(close);
+          const relayButton = document.createElement("button");
+          relayButton.type = "button";
+          relayButton.className = "button button-secondary";
+          relayButton.textContent = "Relay view";
+          relayButton.title = "View through the app over 443; no TURN required";
+          relayButton.addEventListener("click", () => startView(ticket, "relay"));
+          actions.append(relayButton);
+
+          const close = document.createElement("button");
+          close.type = "button";
+          close.className = "button button-secondary";
+          close.textContent = "Close ticket";
+          close.addEventListener("click", () => closeTicket(ticket.id, close));
+          actions.append(close);
+        }
       }
 
       card.append(head, title, issue, meta, actions);
       queueList.append(card);
     }
+  }
+
+  function detailLabel(key) {
+    return key.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  }
+
+  function detailValue(value) {
+    if (value === null || value === undefined || value === "") return "—";
+    if (Array.isArray(value)) return value.length ? value.join(", ") : "—";
+    if (typeof value === "object") return JSON.stringify(value);
+    if (typeof value === "boolean") return value ? "Yes" : "No";
+    return String(value);
+  }
+
+  function addDetail(key, value) {
+    const row = document.createElement("div");
+    row.className = "detail-row";
+    const label = document.createElement("span");
+    label.className = "detail-key";
+    label.textContent = detailLabel(key);
+    const text = document.createElement("span");
+    text.className = "detail-value";
+    text.textContent = detailValue(value);
+    row.append(label, text);
+    detailsBody.append(row);
+  }
+
+  function showTicketDetails(ticket) {
+    detailsTitle.textContent = `${ticket.reference} · ${ticket.display_name}`;
+    detailsBody.replaceChildren();
+    addDetail("Reference", ticket.reference);
+    addDetail("Status", ticket.status);
+    addDetail("Name", ticket.display_name);
+    addDetail("Created", formatDate(ticket.created_at));
+    addDetail("Expires", formatDate(ticket.expires_at));
+    addDetail("Claimed", formatDate(ticket.claimed_at));
+    addDetail("Closed", formatDate(ticket.closed_at));
+    addDetail("Client IP", ticket.client_ip);
+    addDetail("User agent", ticket.user_agent);
+    const info = ticket.client_info || {};
+    for (const key of Object.keys(info).sort()) {
+      addDetail(key, info[key]);
+    }
+    addDetail("Issue", ticket.issue);
+    show(detailsModal, true);
+    detailsClose.focus();
+  }
+
+  function closeDetails() {
+    show(detailsModal, false);
   }
 
   async function claimTicket(id, button) {
@@ -938,7 +1034,7 @@
   }
 
   async function deleteTicket(id, button) {
-    if (!window.confirm("Delete this ticket, its chat, and its view history permanently?")) return;
+    if (!window.confirm("Move this ticket to History and remove it from the public page?")) return;
     button.disabled = true;
     setError(dashboardError, "");
     try {
@@ -947,10 +1043,10 @@
         body: "{}",
       });
       if (viewState && viewState.ticket && viewState.ticket.id === id) {
-        cleanupView("Ticket deleted", "The view was ended.");
+        cleanupView("Ticket deleted", "The view was ended. The ticket is in History.");
       }
       if (chatState && chatState.ticketId === id) closeTicketChat();
-      setMessage(dashboardMessage, "Ticket deleted.");
+      setMessage(dashboardMessage, "Ticket moved to History.");
       await refreshQueue();
     } catch (error) {
       setError(dashboardError, error.message);
@@ -1158,6 +1254,48 @@
   });
 
   endViewButton.addEventListener("click", endView);
+
+  function updateFullscreenLabel() {
+    fullscreenButton.textContent = document.fullscreenElement === viewStage ? "Exit fullscreen" : "Fullscreen";
+  }
+
+  fullscreenButton.addEventListener("click", async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (viewStage.requestFullscreen) {
+        await viewStage.requestFullscreen();
+      } else {
+        setError(viewError, "This browser does not support fullscreen.");
+      }
+    } catch (error) {
+      setError(viewError, error.message || "Could not enter fullscreen.");
+    }
+    updateFullscreenLabel();
+  });
+  document.addEventListener("fullscreenchange", updateFullscreenLabel);
+
+  tabOpen.addEventListener("click", () => {
+    if (currentTab === "open") return;
+    currentTab = "open";
+    setTabState();
+    refreshQueue();
+  });
+
+  tabHistory.addEventListener("click", () => {
+    if (currentTab === "history") return;
+    currentTab = "history";
+    setTabState();
+    refreshQueue();
+  });
+
+  detailsClose.addEventListener("click", closeDetails);
+  detailsModal.addEventListener("click", (event) => {
+    if (event.target === detailsModal) closeDetails();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !detailsModal.hidden) closeDetails();
+  });
 
   function refreshWhenVisible() {
     if (!document.hidden && !dashboardSection.hidden) {

@@ -8,6 +8,7 @@ import (
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -38,8 +39,17 @@ const (
 	claimedTTL = 60 * time.Minute
 	perIPOpen  = 3
 	globalOpen = 20
-	perIPEvery = 10 * time.Minute
+	perIPEvery = 30 * time.Second
 )
+
+// ClientDetails is the best-effort browser and connection information attached
+// to a new ticket. IP and UserAgent are supplied by the server; Info comes from
+// the public page.
+type ClientDetails struct {
+	IP        string
+	UserAgent string
+	Info      map[string]any
+}
 
 // Service owns ticket creation, rate limits, and state changes.
 type Service struct {
@@ -72,6 +82,12 @@ func New(st *store.Store, logger *slog.Logger, ticketKey []byte) *Service {
 // Create validates and stores a new ticket. It returns the ticket and the
 // raw secret that belongs in the user's HttpOnly cookie.
 func (s *Service) Create(displayName, issue, ipHash string) (*store.Ticket, string, error) {
+	return s.CreateWithClient(displayName, issue, ipHash, ClientDetails{})
+}
+
+// CreateWithClient is Create plus the browser/connection details collected for
+// the admin. The details are bounded and never shown on the public page.
+func (s *Service) CreateWithClient(displayName, issue, ipHash string, client ClientDetails) (*store.Ticket, string, error) {
 	displayName = strings.TrimSpace(displayName)
 	issue = strings.TrimSpace(issue)
 	if displayName == "" || len(displayName) > 80 {
@@ -79,6 +95,18 @@ func (s *Service) Create(displayName, issue, ipHash string) (*store.Ticket, stri
 	}
 	if issue == "" || len(issue) > 2000 {
 		return nil, "", fmt.Errorf("%w: issue must be 1-2000 characters", ErrInvalid)
+	}
+
+	clientInfo := "{}"
+	if len(client.Info) > 0 {
+		blob, err := json.Marshal(client.Info)
+		if err != nil {
+			return nil, "", fmt.Errorf("%w: invalid client info", ErrInvalid)
+		}
+		if len(blob) > 16<<10 {
+			return nil, "", fmt.Errorf("%w: client info is too large", ErrInvalid)
+		}
+		clientInfo = string(blob)
 	}
 
 	if err := s.store.ExpireTickets(time.Now().UTC()); err != nil {
@@ -108,14 +136,17 @@ func (s *Service) Create(displayName, issue, ipHash string) (*store.Ticket, stri
 		id := hex.EncodeToString(randomBytes(32))
 		secret := base64.RawURLEncoding.EncodeToString(randomBytes(32))
 		ticket := &store.Ticket{
-			ID:          id,
-			PublicRef:   ref,
-			DisplayName: displayName,
-			Issue:       issue,
-			Status:      "waiting",
-			CreatedAt:   now,
-			ExpiresAt:   now.Add(waitingTTL),
-			IPHash:      ipHash,
+			ID:              id,
+			PublicRef:       ref,
+			DisplayName:     displayName,
+			Issue:           issue,
+			Status:          "waiting",
+			CreatedAt:       now,
+			ExpiresAt:       now.Add(waitingTTL),
+			IPHash:          ipHash,
+			ClientIP:        client.IP,
+			ClientUserAgent: client.UserAgent,
+			ClientInfo:      clientInfo,
 		}
 		err := s.store.CreateTicketWithSecret(*ticket, s.hashSecret(secret))
 		if err != nil {
@@ -156,6 +187,14 @@ func (s *Service) Queue() ([]store.Ticket, error) {
 		return nil, err
 	}
 	return s.store.TicketsByStatus("waiting", "claimed")
+}
+
+// History returns non-open tickets for the admin history tab, newest first.
+func (s *Service) History(limit int) ([]store.Ticket, error) {
+	if err := s.store.ExpireTickets(time.Now().UTC()); err != nil {
+		return nil, err
+	}
+	return s.store.RecentTicketsByStatus([]string{"closed", "expired", "spam", "deleted"}, limit)
 }
 
 // Claim moves a ticket to claimed and extends its lifetime.
@@ -203,15 +242,17 @@ func (s *Service) MarkSpam(ticketID, adminID string) error {
 	return nil
 }
 
-// Delete permanently deletes a ticket.
+// Delete hides a ticket from public access while retaining it in admin history.
 func (s *Service) Delete(ticketID, adminID string) error {
-	ok, err := s.store.DeleteTicket(ticketID)
+	now := time.Now().UTC()
+	ok, err := s.store.MarkTicketDeleted(ticketID, now)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return ErrNotFound
 	}
+	_ = s.store.TicketEvent(ticketID, "deleted", "admin", adminID, now, nil)
 	_ = s.store.Audit("admin", adminID, "ticket.deleted", "ticket", ticketID, "", nil)
 	return nil
 }
@@ -231,11 +272,15 @@ func (s *Service) AddUserMessage(secret, body string) (*store.TicketMessage, err
 	return s.addMessage(ticket.ID, "user", body)
 }
 
-// UserMessages returns messages for the ticket holder.
+// UserMessages returns messages for the ticket holder while the ticket is
+// still open. Closed/expired/spam/deleted history is admin-only.
 func (s *Service) UserMessages(secret string, after time.Time) ([]store.TicketMessage, error) {
 	ticket, err := s.Status(secret)
 	if err != nil {
 		return nil, err
+	}
+	if ticket.Status != "waiting" && ticket.Status != "claimed" {
+		return nil, ErrNotFound
 	}
 	return s.store.TicketMessages(ticket.ID, after)
 }

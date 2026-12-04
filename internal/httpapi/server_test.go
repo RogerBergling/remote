@@ -139,6 +139,9 @@ func TestPublicTicketCreation(t *testing.T) {
 	if ticketCookie == nil {
 		t.Fatalf("ticket cookie missing: %#v", cookies)
 	}
+	if ticketCookie.MaxAge != 0 || !ticketCookie.Expires.IsZero() {
+		t.Fatalf("ticket cookie must be session-only: %#v", ticketCookie)
+	}
 
 	req := httptest.NewRequest(http.MethodGet, "http://localhost:8080/api/tickets/me", nil)
 	req.AddCookie(ticketCookie)
@@ -170,6 +173,43 @@ func TestPublicTicketCreation(t *testing.T) {
 	s.PublicHandler().ServeHTTP(listRec, listReq)
 	if listRec.Code != http.StatusOK || !strings.Contains(listRec.Body.String(), "Hello from the ticket") {
 		t.Fatalf("messages status = %d, body = %s", listRec.Code, listRec.Body.String())
+	}
+}
+
+func TestClosedTicketReturnsUserToFreshForm(t *testing.T) {
+	s := newTestServer(t)
+	ticket, secret, err := s.tickets.Create("Alice", "Close me", "ip")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	cookie := &http.Cookie{Name: "remote_ticket", Value: secret}
+
+	req := httptest.NewRequest(http.MethodGet, "http://localhost:8080/api/tickets/me", nil)
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	s.PublicHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("open ticket status = %d", rec.Code)
+	}
+
+	if err := s.tickets.Close(ticket.ID, "admin", "admin-id"); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "http://localhost:8080/api/tickets/me", nil)
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	s.PublicHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("closed ticket status = %d %s", rec.Code, rec.Body.String())
+	}
+	cleared := false
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "remote_ticket" && c.MaxAge < 0 {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Fatal("closed ticket did not clear the ticket cookie")
 	}
 }
 
@@ -439,6 +479,106 @@ func TestAdminLoginCookieUsesRequestScheme(t *testing.T) {
 	s.AdminHandler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("HTTPS session: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAdminHistoryAndClientInfo(t *testing.T) {
+	s := newTestServer(t)
+	now := time.Now().UTC()
+
+	adminID := hex.EncodeToString(bytes.Repeat([]byte{5}, 32))
+	hash, err := auth.HashPassword("history-test-password")
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	admin := store.Admin{
+		ID:           adminID,
+		Username:     "roger",
+		DisplayName:  "Roger",
+		PasswordHash: hash,
+		CreatedAt:    now,
+	}
+	if err := s.store.CreateAdminWithPassword(admin); err != nil {
+		t.Fatalf("create admin: %v", err)
+	}
+	sess, err := s.auth.NewSession(&auth.User{ID: bytes.Repeat([]byte{5}, 32), Username: "roger", DisplayName: "Roger"}, "ip", "ua")
+	if err != nil {
+		t.Fatalf("new session: %v", err)
+	}
+
+	body := []byte(`{"display_name":"Alice","issue":"Browser details","client_info":{"platform":"Linux","screen":"1920x1080","private_ips":["192.168.1.9"]}}`)
+	req := httptest.NewRequest(http.MethodPost, "http://localhost:8080/api/tickets", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "TestBrowser/1.0")
+	req.RemoteAddr = "127.0.0.1:9999"
+	req.Header.Set("X-Forwarded-For", "203.0.113.7")
+	rec := httptest.NewRecorder()
+	s.PublicHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	queue, err := s.tickets.Queue()
+	if err != nil || len(queue) != 1 {
+		t.Fatalf("queue = %#v, %v", queue, err)
+	}
+	ticket := queue[0]
+	if ticket.ClientIP != "203.0.113.7" || ticket.ClientUserAgent == "" ||
+		!strings.Contains(ticket.ClientInfo, `"platform":"Linux"`) {
+		t.Fatalf("stored client details = %#v", ticket)
+	}
+
+	if err := s.tickets.Claim(ticket.ID, adminID); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if err := s.tickets.Close(ticket.ID, "admin", adminID); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	historyReq := httptest.NewRequest(http.MethodGet, "http://localhost:8081/admin/api/history", nil)
+	historyReq.AddCookie(&http.Cookie{Name: "remote_admin", Value: sess.RawToken})
+	historyRec := httptest.NewRecorder()
+	s.AdminHandler().ServeHTTP(historyRec, historyReq)
+	if historyRec.Code != http.StatusOK {
+		t.Fatalf("history: %d %s", historyRec.Code, historyRec.Body.String())
+	}
+	var history struct {
+		Tickets []adminTicketView `json:"tickets"`
+	}
+	if err := json.Unmarshal(historyRec.Body.Bytes(), &history); err != nil {
+		t.Fatalf("history json: %v", err)
+	}
+	if len(history.Tickets) != 1 || history.Tickets[0].Status != "closed" {
+		t.Fatalf("history = %#v", history.Tickets)
+	}
+	if history.Tickets[0].ClientIP != "203.0.113.7" ||
+		history.Tickets[0].ClientInfo["platform"] != "Linux" {
+		t.Fatalf("history client details = %#v", history.Tickets[0])
+	}
+
+	second, _, err := s.tickets.Create("Bob", "Delete me", "ip-2")
+	if err != nil {
+		t.Fatalf("create second: %v", err)
+	}
+	if err := s.tickets.Delete(second.ID, adminID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	historyRec = httptest.NewRecorder()
+	s.AdminHandler().ServeHTTP(historyRec, historyReq)
+	if err := json.Unmarshal(historyRec.Body.Bytes(), &history); err != nil {
+		t.Fatalf("history json after delete: %v", err)
+	}
+	foundDeleted := false
+	for _, item := range history.Tickets {
+		if item.ID == second.ID && item.Status == "deleted" {
+			foundDeleted = true
+		}
+	}
+	if !foundDeleted {
+		t.Fatalf("deleted ticket missing from history: %#v", history.Tickets)
+	}
+	openQueue, _ := s.tickets.Queue()
+	if len(openQueue) != 0 {
+		t.Fatalf("deleted ticket still open: %#v", openQueue)
 	}
 }
 
